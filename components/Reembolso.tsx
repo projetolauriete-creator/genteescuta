@@ -571,6 +571,22 @@ function emAbertoReembolso(r: Reembolso): boolean {
   return estaPendente(s) || s === 'agendado'
 }
 
+/** Data REAL do pagamento: a digitada pelo Financeiro (`data_pagamento`); se por
+ *  algum motivo faltar, cai na data da ação (`pago_em`). Retorna 'AAAA-MM-DD' ou
+ *  null quando ainda não há pagamento. É esta data que aparece no "Pago em", nas
+ *  exportações e no aviso ao colaborador. */
+function dataPagamentoReemb(r: Reembolso): string | null {
+  const d = String(r.data_pagamento || '').slice(0, 10)
+  if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return d
+  const acao = String(r.pago_em || '').slice(0, 10)
+  return /^\d{4}-\d{2}-\d{2}$/.test(acao) ? acao : null
+}
+
+/** Já foi efetivamente pago (status efetivo = pago)? */
+function foiPago(r: Reembolso): boolean {
+  return statusEfetivo(r.status, r.data_pagamento) === 'pago'
+}
+
 /** Totais por bucket (quantidade e valor em R$) de uma lista de reembolsos.
  *  Usado tanto nos cartões de "Minhas solicitações" quanto no resumo das
  *  exportações, para os números baterem. "Aguardando" = pendente ou agendado;
@@ -598,19 +614,24 @@ function ListaMinhas({ carregando, itens, perfil, aoAtualizar, setErro, setAviso
   const [fStatus, setFStatus] = useState('')
   const [fCategoria, setFCategoria] = useState('')
   const [fMes, setFMes] = useState('')
+  // A qual data o filtro de mês se refere: a da despesa ou a do pagamento.
+  const [baseMes, setBaseMes] = useState<'despesa' | 'pagamento'>('despesa')
 
   const statuses = useMemo(() => Array.from(new Set(itens.map((r) => statusEfetivo(r.status, r.data_pagamento)))), [itens])
   const categorias = useMemo(() => Array.from(new Set(itens.map((r) => r.categoria).filter(Boolean))).sort(), [itens])
-  // Meses disponíveis (pela data da despesa), do mais recente ao mais antigo.
-  const meses = useMemo(
-    () => Array.from(new Set(itens.map((r) => String(r.data_despesa || '').slice(0, 7)).filter(Boolean))).sort().reverse(),
-    [itens],
-  )
+  // Meses disponíveis conforme a base (despesa ou pagamento), do mais recente ao mais antigo.
+  const meses = useMemo(() => {
+    const campo = (r: Reembolso) => baseMes === 'pagamento' ? (dataPagamentoReemb(r) ?? '') : String(r.data_despesa || '')
+    return Array.from(new Set(itens.map((r) => campo(r).slice(0, 7)).filter(Boolean))).sort().reverse()
+  }, [itens, baseMes])
 
   const filtrados = useMemo(() => {
     const q = normalizar(busca)
     return itens.filter((r) => {
-      if (fMes && String(r.data_despesa || '').slice(0, 7) !== fMes) return false
+      if (fMes) {
+        const campo = baseMes === 'pagamento' ? dataPagamentoReemb(r) : r.data_despesa
+        if (String(campo || '').slice(0, 7) !== fMes) return false
+      }
       if (fStatus && statusEfetivo(r.status, r.data_pagamento) !== fStatus) return false
       if (fCategoria && r.categoria !== fCategoria) return false
       if (q) {
@@ -619,18 +640,27 @@ function ListaMinhas({ carregando, itens, perfil, aoAtualizar, setErro, setAviso
       }
       return true
     })
-  }, [itens, busca, fMes, fStatus, fCategoria])
+  }, [itens, busca, fMes, baseMes, fStatus, fCategoria])
 
   // Totais recalculados conforme os filtros (sempre sobre as PRÓPRIAS solicitações).
   const totais = useMemo(() => kpisReembolso(filtrados), [filtrados])
 
   const emAberto = filtrados.filter(emAbertoReembolso)
-  const concluido = filtrados.filter((r) => !emAbertoReembolso(r))
+  // "Concluído" ordenado pela data REAL do pagamento (mais recente primeiro);
+  // sem pagamento (ex.: recusado) cai no fim, pela data da despesa.
+  const concluido = useMemo(
+    () => filtrados.filter((r) => !emAbertoReembolso(r)).sort((a, b) => {
+      const da = dataPagamentoReemb(a) ?? '', dbb = dataPagamentoReemb(b) ?? ''
+      if (da !== dbb) return da < dbb ? 1 : -1
+      return String(b.data_despesa || '').localeCompare(String(a.data_despesa || ''))
+    }),
+    [filtrados],
+  )
   const temFiltro = !!(busca || fStatus || fCategoria || fMes)
 
   // Resumo dos filtros para o cabeçalho das exportações (respeitam o que está filtrado).
   const resumoFiltros = [
-    fMes ? `Mês: ${rotuloMes(fMes)}` : '',
+    fMes ? `Mês (${baseMes === 'pagamento' ? 'pagamento' : 'despesa'}): ${rotuloMes(fMes)}` : '',
     fStatus ? `Status: ${STATUS_LABEL[fStatus as StatusReembolso]}` : '',
     fCategoria ? `Categoria: ${fCategoria}` : '',
     busca ? `Busca: ${busca}` : '',
@@ -673,11 +703,15 @@ function ListaMinhas({ carregando, itens, perfil, aoAtualizar, setErro, setAviso
       </div>
 
       {/* Filtros de pesquisa */}
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
         <div className="relative">
           <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-tinta-3" aria-hidden />
           <input value={busca} onChange={(e) => setBusca(e.target.value)} className={`${ENTRADA} pl-9`} placeholder="Buscar (valor, categoria, motivo…)" />
         </div>
+        <select value={baseMes} onChange={(e) => { setBaseMes(e.target.value as 'despesa' | 'pagamento'); setFMes('') }} className={ENTRADA} aria-label="Base do filtro de mês">
+          <option value="despesa">Mês por despesa</option>
+          <option value="pagamento">Mês por pagamento</option>
+        </select>
         <select value={fMes} onChange={(e) => setFMes(e.target.value)} className={ENTRADA}>
           <option value="">Todos os meses</option>
           {meses.map((m) => <option key={m} value={m}>{rotuloMes(m)}</option>)}
@@ -778,9 +812,14 @@ function CardReembolso({ r, onEditar, onExcluir, excluindo }: {
             <span className="font-[620] text-tinta">{formatBRL(r.valor)}</span>
             <span className="text-sm text-tinta-3">· {r.categoria}</span>
           </span>
-          <span className="mt-0.5 block text-xs text-tinta-3">{formatData(r.data_despesa)} · {r.centro_custo}</span>
+          <span className="mt-0.5 block text-xs text-tinta-3">Despesa em {formatData(r.data_despesa)} · {r.centro_custo}</span>
         </span>
-        <StatusChip status={r.status} dataPagamento={r.data_pagamento} />
+        <span className="flex flex-none flex-col items-end gap-1">
+          <StatusChip status={r.status} dataPagamento={r.data_pagamento} />
+          {foiPago(r) && dataPagamentoReemb(r) && (
+            <span className="whitespace-nowrap text-[11px] font-medium text-verde-escuro">Pago em {formatData(dataPagamentoReemb(r)!)}</span>
+          )}
+        </span>
       </button>
       {aberto && (
         <div className="border-t border-borda px-4 py-4">
@@ -1016,7 +1055,7 @@ const COLS_BASE: Coluna[] = [
 ]
 const COLS_CENTRAL: Coluna[] = [
   ...COLS_BASE,
-  { key: 'pagamento', label: 'Pagamento', texto: (r) => (r.data_pagamento ? formatData(r.data_pagamento) : '-'), ord: (r) => r.data_pagamento ?? '' },
+  { key: 'pagamento', label: 'Pago em', texto: (r) => { const d = dataPagamentoReemb(r); return d ? formatData(d) : '-' }, ord: (r) => dataPagamentoReemb(r) ?? '' },
 ]
 
 function TabelaSolicitacoes({ registros, colunas, aoAbrir, acoes, aoFiltrar }: {
@@ -1029,16 +1068,18 @@ function TabelaSolicitacoes({ registros, colunas, aoAbrir, acoes, aoFiltrar }: {
   const [fCentro, setFCentro] = useState('')
   const [fCategoria, setFCategoria] = useState('')
   const [fMes, setFMes] = useState('')
+  // A qual data o filtro de mês se refere: a da despesa ou a do pagamento.
+  const [baseMes, setBaseMes] = useState<'despesa' | 'pagamento'>('despesa')
   const [ordKey, setOrdKey] = useState('data')
   const [ordDir, setOrdDir] = useState<1 | -1>(-1)
 
   const centros = useMemo(() => Array.from(new Set(registros.map((r) => r.centro_custo).filter(Boolean))).sort(), [registros])
   const categorias = useMemo(() => Array.from(new Set(registros.map((r) => r.categoria).filter(Boolean))).sort(), [registros])
-  // Meses presentes (pela data da despesa), mais recentes primeiro.
-  const meses = useMemo(
-    () => Array.from(new Set(registros.map((r) => String(r.data_despesa ?? '').slice(0, 7)).filter(Boolean))).sort((a, b) => b.localeCompare(a)),
-    [registros],
-  )
+  // Meses presentes conforme a base escolhida (despesa ou pagamento), mais recentes primeiro.
+  const meses = useMemo(() => {
+    const campo = (r: Reembolso) => baseMes === 'pagamento' ? (dataPagamentoReemb(r) ?? '') : String(r.data_despesa ?? '')
+    return Array.from(new Set(registros.map((r) => campo(r).slice(0, 7)).filter(Boolean))).sort((a, b) => b.localeCompare(a))
+  }, [registros, baseMes])
   // Só mostra o filtro de centro quando há mais de uma área no escopo (oculta
   // para colaborador e para gestor de uma área só).
   const mostrarCentro = centros.length > 1
@@ -1050,7 +1091,10 @@ function TabelaSolicitacoes({ registros, colunas, aoAbrir, acoes, aoFiltrar }: {
       if (fStatus && statusEfetivo(r.status, r.data_pagamento) !== fStatus) return false
       if (fCentro && r.centro_custo !== fCentro) return false
       if (fCategoria && r.categoria !== fCategoria) return false
-      if (fMes && String(r.data_despesa ?? '').slice(0, 7) !== fMes) return false
+      if (fMes) {
+        const campo = baseMes === 'pagamento' ? dataPagamentoReemb(r) : r.data_despesa
+        if (String(campo ?? '').slice(0, 7) !== fMes) return false
+      }
       if (q) {
         const blob = normalizar(colunas.map((c) => c.texto(r)).join(' ') + ' ' + (r.descricao ?? ''))
         if (!blob.includes(q)) return false
@@ -1060,16 +1104,16 @@ function TabelaSolicitacoes({ registros, colunas, aoAbrir, acoes, aoFiltrar }: {
     const col = colunas.find((c) => c.key === ordKey)
     if (col) arr.sort((a, b) => { const va = col.ord(a), vb = col.ord(b); return (va < vb ? -1 : va > vb ? 1 : 0) * ordDir })
     return arr
-  }, [registros, busca, fStatus, fCentro, fCategoria, fMes, ordKey, ordDir, colunas])
+  }, [registros, busca, fStatus, fCentro, fCategoria, fMes, baseMes, ordKey, ordDir, colunas])
 
   // Resumo textual dos filtros ativos (para o topo das exportações).
   const resumoFiltros = useMemo(() => [
     fStatus && `Status: ${STATUS_LABEL[fStatus as StatusReembolso] ?? fStatus}`,
-    fMes && `Mês: ${rotuloMes(fMes)}`,
+    fMes && `Mês (${baseMes === 'pagamento' ? 'pagamento' : 'despesa'}): ${rotuloMes(fMes)}`,
     fCentro && `Centro de custo: ${fCentro}`,
     fCategoria && `Categoria: ${fCategoria}`,
     busca.trim() && `Busca: “${busca.trim()}”`,
-  ].filter(Boolean).join(' · '), [fStatus, fMes, fCentro, fCategoria, busca])
+  ].filter(Boolean).join(' · '), [fStatus, fMes, baseMes, fCentro, fCategoria, busca])
 
   // Repassa ao pai a lista filtrada e o resumo, para exportar o MESMO recorte.
   useEffect(() => { aoFiltrar?.(filtrados, resumoFiltros) }, [filtrados, resumoFiltros, aoFiltrar])
@@ -1090,11 +1134,15 @@ function TabelaSolicitacoes({ registros, colunas, aoAbrir, acoes, aoFiltrar }: {
 
   return (
     <div className="space-y-3">
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-6">
         <div className="relative sm:col-span-2 lg:col-span-1">
           <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-tinta-3" aria-hidden />
           <input value={busca} onChange={(e) => setBusca(e.target.value)} className={`${ENTRADA} pl-9`} placeholder="Buscar em tudo (nome, valor, status…)" />
         </div>
+        <select value={baseMes} onChange={(e) => { setBaseMes(e.target.value as 'despesa' | 'pagamento'); setFMes('') }} className={ENTRADA} aria-label="Base do filtro de mês">
+          <option value="despesa">Mês por despesa</option>
+          <option value="pagamento">Mês por pagamento</option>
+        </select>
         <select value={fMes} onChange={(e) => setFMes(e.target.value)} className={ENTRADA}>
           <option value="">Todos os meses</option>
           {meses.map((m) => <option key={m} value={m}>{rotuloMes(m)}</option>)}
@@ -1349,7 +1397,12 @@ function Envelope({ r, children, onFechar }: { r: Reembolso; children: React.Rea
               <span className="text-sm text-tinta-3">· {r.categoria}</span>
               <StatusChip status={r.status} dataPagamento={r.data_pagamento} />
             </p>
-            <p className="mt-0.5 text-xs text-tinta-3">{r.solicitante_nome} · {r.centro_custo} · {formatData(r.data_despesa)}</p>
+            <p className="mt-0.5 text-xs text-tinta-3">
+              {r.solicitante_nome} · {r.centro_custo} · Despesa em {formatData(r.data_despesa)}
+              {foiPago(r) && dataPagamentoReemb(r) && (
+                <span className="font-medium text-verde-escuro"> · Pago em {formatData(dataPagamentoReemb(r)!)}</span>
+              )}
+            </p>
           </div>
           <button type="button" onClick={onFechar} className="rounded-lg p-1.5 text-tinta-3 hover:bg-superficie-2" aria-label="Fechar"><X size={18} aria-hidden /></button>
         </div>
@@ -1451,11 +1504,14 @@ function ModalDecisao({ r, perfil, modoInicial, onFechar, aoConcluir }: {
 // Exportações
 // -------------------------------------------------------------
 function linhasExport(itens: Reembolso[]) {
-  return itens.map((r) => ({
-    Data: formatData(r.data_despesa), Solicitante: r.solicitante_nome, 'Centro de custo': r.centro_custo,
-    Categoria: r.categoria, Descrição: r.descricao, Valor: formatBRL(r.valor),
-    Status: STATUS_LABEL[statusEfetivo(r.status, r.data_pagamento)], Pagamento: r.data_pagamento ? formatData(r.data_pagamento) : '-',
-  }))
+  return itens.map((r) => {
+    const pago = dataPagamentoReemb(r)
+    return {
+      'Data da despesa': formatData(r.data_despesa), Solicitante: r.solicitante_nome, 'Centro de custo': r.centro_custo,
+      Categoria: r.categoria, Descrição: r.descricao, Valor: formatBRL(r.valor),
+      Status: STATUS_LABEL[statusEfetivo(r.status, r.data_pagamento)], 'Pago em': pago ? formatData(pago) : '-',
+    }
+  })
 }
 function baixarCSV(itens: Reembolso[], filtros: string, titulo = 'Central das Solicitações de Reembolso') {
   const linhas = linhasExport(itens); if (linhas.length === 0) return

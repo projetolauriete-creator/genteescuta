@@ -162,7 +162,7 @@ export async function avisarPagamento(p: {
     titulo: p.agendado ? 'Pagamento agendado' : 'Reembolso pago',
     texto: p.agendado
       ? `${p.porNome} agendou o pagamento do seu reembolso para ${formatarData(p.data)}.`
-      : `${p.porNome} registrou o pagamento do seu reembolso.`,
+      : `${p.porNome} registrou o pagamento do seu reembolso em ${formatarData(p.data)}.`,
     link: '/reembolso',
     reembolso_id: p.reembolsoId,
     de_nome: p.porNome,
