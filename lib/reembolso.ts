@@ -108,13 +108,14 @@ export const STATUS_FAIXA: Record<StatusReembolso, FaixaChip> = {
 // -------- Regras de fluxo --------
 /**
  * Status inicial de uma solicitação, conforme QUEM está pedindo:
- *  - Gestor pedindo para si → vai direto ao Master (não aprova o próprio).
- *  - Master pedindo para si → vai direto ao Financeiro.
+ *  - Master pedindo para si → vai direto ao Financeiro (mesmo que também seja
+ *    gestor: o Master não precisa de aprovação de ninguém).
+ *  - Gestor (sem ser master) pedindo para si → vai ao Master (não aprova o próprio).
  *  - Colaborador (qualquer outro) → começa no gestor da área.
  */
 export function statusInicial(papeis: string[]): StatusReembolso {
-  if (papeis.includes('gestor')) return 'pendente_master'
   if (papeis.includes('master')) return 'pendente_financeiro'
+  if (papeis.includes('gestor')) return 'pendente_master'
   return 'pendente_gestor'
 }
 

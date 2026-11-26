@@ -292,9 +292,10 @@ service cloud.firestore {
         && request.resource.data.centro_custo is string
         && request.resource.data.centro_custo.size() > 0
         && (
-          (temPapel('gestor') && request.resource.data.status == 'pendente_master')
-          || (!temPapel('gestor') && ehMaster() && request.resource.data.status == 'pendente_financeiro')
-          || (!temPapel('gestor') && !ehMaster() && request.resource.data.status == 'pendente_gestor')
+          // Master vai direto ao Financeiro, mesmo que tambem seja gestor.
+          (ehMaster() && request.resource.data.status == 'pendente_financeiro')
+          || (!ehMaster() && temPapel('gestor') && request.resource.data.status == 'pendente_master')
+          || (!ehMaster() && !temPapel('gestor') && request.resource.data.status == 'pendente_gestor')
         );
 
       // O solicitante pode mexer no próprio pedido ENQUANTO não foi aprovado:
