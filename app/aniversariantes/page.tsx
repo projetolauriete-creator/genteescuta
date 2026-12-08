@@ -10,6 +10,7 @@ import { perfilAtual } from '@/lib/fb/funcionarios'
 import { configurado } from '@/lib/firebase'
 import { getConfig } from '@/lib/fb/publico'
 import { aniversariantesDoMes, mesAtualSP, NOMES_MESES, type AniversariantesMes, type PessoaMes } from '@/lib/fb/aniversarios'
+import { CENTROS_CUSTO } from '@/lib/reembolso'
 import { CabecalhoPublico, RodapePublico } from '@/components/CabecalhoPublico'
 import { TelaConfiguracao } from '@/components/TelaConfiguracao'
 
@@ -86,25 +87,41 @@ export default function Aniversariantes() {
     aniversariantesDoMes(mesSel).then(setDados).catch(() => setDados(null))
   }, [mesSel])
 
-  // Áreas presentes no mês selecionado (para o filtro por área).
+  // Nomes de área canônicos (lista única de centros de custo). Mapeia a forma
+  // normalizada (sem acento/caixa) para o nome oficial, para o filtro não deixar
+  // de fora quem está com o setor escrito de forma diferente (ex.: "MARKETING").
+  const canonMap = useMemo(() => {
+    const m = new Map<string, string>()
+    for (const c of CENTROS_CUSTO) m.set(normalizar(c), c)
+    return m
+  }, [])
+  const canonArea = useMemo(() => (a?: string | null) => {
+    const s = (a ?? '').trim()
+    if (!s) return ''
+    return canonMap.get(normalizar(s)) ?? s
+  }, [canonMap])
+
+  // Opções do filtro: a lista canônica cadastrada + quaisquer áreas presentes no
+  // mês que não estejam nela (já canonizadas). Assim dá para escolher até uma
+  // área sem aniversariante no período.
   const areas = useMemo(() => {
-    if (!dados) return []
-    const set = new Set<string>()
-    for (const p of [...dados.aniversarios, ...dados.tempos]) {
-      if (p.area) set.add(p.area)
+    const set = new Set<string>(CENTROS_CUSTO)
+    for (const p of [...(dados?.aniversarios ?? []), ...(dados?.tempos ?? [])]) {
+      const c = canonArea(p.area)
+      if (c) set.add(c)
     }
-    return Array.from(set).sort((a, b) => a.localeCompare(b))
-  }, [dados])
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'pt-BR'))
+  }, [dados, canonArea])
 
   const temFiltro = busca.trim() !== '' || areaSel !== ''
   const filtra = useMemo(() => {
     const q = normalizar(busca)
     return (p: PessoaMes) => {
-      if (areaSel && (p.area ?? '') !== areaSel) return false
+      if (areaSel && canonArea(p.area) !== areaSel) return false
       if (!q) return true
       return normalizar(p.nome).includes(q) || normalizar(p.area ?? '').includes(q)
     }
-  }, [busca, areaSel])
+  }, [busca, areaSel, canonArea])
 
   if (!configurado()) return <TelaConfiguracao />
 
@@ -200,46 +217,47 @@ export default function Aniversariantes() {
           )}
         </div>
 
-        {/* Busca + filtro por área + exportar (só admin/RH). */}
-        {podeGerenciar && (
+        {/* Filtro por área: para todos. Busca e exportações: só admin/RH. */}
         <div className="mt-4 flex flex-wrap items-center gap-2 sem-impressao">
-          <div className="relative min-w-[12rem] flex-1">
-            <Search size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-tinta-3" aria-hidden />
-            <input
-              value={busca}
-              onChange={(e) => setBusca(e.target.value)}
-              placeholder="Pesquisar por nome ou área"
-              className="w-full rounded-lg border border-borda-forte bg-white py-2 pl-8 pr-3 text-sm text-tinta placeholder:text-tinta-3 focus:border-marca focus:outline focus:outline-2 focus:outline-offset-[-1px] focus:outline-marca"
-            />
-          </div>
-          {areas.length > 0 && (
-            <select
-              value={areaSel}
-              onChange={(e) => setAreaSel(e.target.value)}
-              className="rounded-lg border border-borda-forte bg-white px-3 py-2 text-sm font-medium text-tinta focus:border-marca focus:outline focus:outline-2 focus:outline-offset-[-1px] focus:outline-marca"
-            >
-              <option value="">Todas as áreas</option>
-              {areas.map((a) => <option key={a} value={a}>{a}</option>)}
-            </select>
+          {podeGerenciar && (
+            <div className="relative min-w-[12rem] flex-1">
+              <Search size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-tinta-3" aria-hidden />
+              <input
+                value={busca}
+                onChange={(e) => setBusca(e.target.value)}
+                placeholder="Pesquisar por nome ou área"
+                className="w-full rounded-lg border border-borda-forte bg-white py-2 pl-8 pr-3 text-sm text-tinta placeholder:text-tinta-3 focus:border-marca focus:outline focus:outline-2 focus:outline-offset-[-1px] focus:outline-marca"
+              />
+            </div>
           )}
+          <select
+            value={areaSel}
+            onChange={(e) => setAreaSel(e.target.value)}
+            aria-label="Filtrar por área"
+            className="rounded-lg border border-borda-forte bg-white px-3 py-2 text-sm font-medium text-tinta focus:border-marca focus:outline focus:outline-2 focus:outline-offset-[-1px] focus:outline-marca"
+          >
+            <option value="">Todas as áreas</option>
+            {areas.map((a) => <option key={a} value={a}>{a}</option>)}
+          </select>
           {temFiltro && (
             <button type="button" onClick={limparFiltros} className="inline-flex items-center gap-1 rounded-lg border border-borda-forte bg-white px-2.5 py-2 text-sm text-tinta-2 hover:border-marca hover:text-marca">
               <X size={14} aria-hidden /> Limpar
             </button>
           )}
-          <div className="ml-auto flex items-center gap-2">
-            <button type="button" onClick={exportarXlsxAniv} disabled={totalFiltrado === 0 || gerandoXlsx} className="inline-flex items-center gap-1.5 rounded-lg border border-borda-forte bg-white px-3 py-2 text-sm font-medium text-tinta hover:bg-superficie-2 disabled:opacity-50">
-              {gerandoXlsx ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <FileSpreadsheet size={15} aria-hidden />} Planilha
-            </button>
-            <button type="button" onClick={exportarCsv} disabled={totalFiltrado === 0} className="inline-flex items-center gap-1.5 rounded-lg border border-borda-forte bg-white px-3 py-2 text-sm font-medium text-tinta hover:bg-superficie-2 disabled:opacity-50">
-              <Download size={15} aria-hidden /> CSV
-            </button>
-            <button type="button" onClick={() => window.print()} disabled={totalFiltrado === 0} className="inline-flex items-center gap-1.5 rounded-lg border border-borda-forte bg-white px-3 py-2 text-sm font-medium text-tinta hover:bg-superficie-2 disabled:opacity-50">
-              <Printer size={15} aria-hidden /> PDF
-            </button>
-          </div>
+          {podeGerenciar && (
+            <div className="ml-auto flex items-center gap-2">
+              <button type="button" onClick={exportarXlsxAniv} disabled={totalFiltrado === 0 || gerandoXlsx} className="inline-flex items-center gap-1.5 rounded-lg border border-borda-forte bg-white px-3 py-2 text-sm font-medium text-tinta hover:bg-superficie-2 disabled:opacity-50">
+                {gerandoXlsx ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <FileSpreadsheet size={15} aria-hidden />} Planilha
+              </button>
+              <button type="button" onClick={exportarCsv} disabled={totalFiltrado === 0} className="inline-flex items-center gap-1.5 rounded-lg border border-borda-forte bg-white px-3 py-2 text-sm font-medium text-tinta hover:bg-superficie-2 disabled:opacity-50">
+                <Download size={15} aria-hidden /> CSV
+              </button>
+              <button type="button" onClick={() => window.print()} disabled={totalFiltrado === 0} className="inline-flex items-center gap-1.5 rounded-lg border border-borda-forte bg-white px-3 py-2 text-sm font-medium text-tinta hover:bg-superficie-2 disabled:opacity-50">
+                <Printer size={15} aria-hidden /> PDF
+              </button>
+            </div>
+          )}
         </div>
-        )}
 
         {temFiltro && dados !== null && (
           <p className="mt-2 text-xs text-tinta-3 sem-impressao">
@@ -320,7 +338,12 @@ export default function Aniversariantes() {
 
             {totalFiltrado === 0 && (
               <div className="rounded-2xl border border-dashed border-borda-forte bg-white/60 px-6 py-12 text-center">
-                {temFiltro ? (
+                {areaSel ? (
+                  <>
+                    <p className="text-[0.9375rem] font-semibold text-tinta">Nenhum aniversariante nesta área</p>
+                    <p className="mt-1 text-sm text-tinta-3">Ninguém de {areaSel} em {mesNome}. <button type="button" onClick={limparFiltros} className="font-medium text-marca-texto hover:text-marca-escura">Limpar filtro</button>.</p>
+                  </>
+                ) : temFiltro ? (
                   <>
                     <p className="text-[0.9375rem] font-semibold text-tinta">Nenhum resultado</p>
                     <p className="mt-1 text-sm text-tinta-3">Ninguém em {mesNome} corresponde ao filtro. <button type="button" onClick={limparFiltros} className="font-medium text-marca-texto hover:text-marca-escura">Limpar filtro</button>.</p>
