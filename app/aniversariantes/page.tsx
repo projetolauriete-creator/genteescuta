@@ -125,14 +125,15 @@ export default function Aniversariantes() {
 
   if (!configurado()) return <TelaConfiguracao />
 
-  const mesNome = NOMES_MESES[mesSel - 1] ?? ''
-  const mesTitulo = mesNome ? mesNome[0].toUpperCase() + mesNome.slice(1) : ''
-  const mes = mesSel
+  const anoTodo = mesSel === 0
+  const mesNome = anoTodo ? 'ano' : (NOMES_MESES[mesSel - 1] ?? '') // usado em nomes de arquivo
+  const periodoLabel = anoTodo ? 'todo o ano' : mesNome             // usado nos textos da tela
+  const mesTitulo = anoTodo ? 'Ano todo' : (mesNome ? mesNome[0].toUpperCase() + mesNome.slice(1) : '')
   const ehMesAtual = mesSel === mesAtual
   const hojeAniv = dados?.aniversarios.filter((p) => p.hoje) ?? []
   const hojeTempo = dados?.tempos.filter((p) => p.hoje) ?? []
-  const anterior = () => setMesSel((m) => (m === 1 ? 12 : m - 1))
-  const proximo = () => setMesSel((m) => (m === 12 ? 1 : m + 1))
+  const anterior = () => setMesSel((m) => (m <= 1 ? 12 : m - 1))
+  const proximo = () => setMesSel((m) => (m >= 12 ? 1 : m + 1))
 
   const aniversarios = (dados?.aniversarios ?? []).filter(filtra)
   const tempos = (dados?.tempos ?? []).filter(filtra)
@@ -144,10 +145,10 @@ export default function Aniversariantes() {
   function exportarCsv() {
     const linhas = [['Tipo', 'Nome', 'Área', 'Dia', 'Anos de casa'].map(csvCampo).join(';')]
     for (const p of aniversarios) {
-      linhas.push(['Aniversário', p.nome, p.area ?? '', `${pad2(p.dia)}/${pad2(mes)}`, ''].map(csvCampo).join(';'))
+      linhas.push(['Aniversário', p.nome, p.area ?? '', `${pad2(p.dia)}/${pad2(p.mes)}`, ''].map(csvCampo).join(';'))
     }
     for (const p of tempos) {
-      linhas.push(['Tempo de casa', p.nome, p.area ?? '', `${pad2(p.dia)}/${pad2(mes)}`, String(p.anos ?? '')].map(csvCampo).join(';'))
+      linhas.push(['Tempo de casa', p.nome, p.area ?? '', `${pad2(p.dia)}/${pad2(p.mes)}`, String(p.anos ?? '')].map(csvCampo).join(';'))
     }
     // BOM p/ acentos abrirem certo no Excel; CRLF entre linhas.
     baixarTexto('﻿' + linhas.join('\r\n'), `aniversariantes-${mesNome}.csv`, 'text/csv;charset=utf-8')
@@ -159,8 +160,8 @@ export default function Aniversariantes() {
     setGerandoXlsx(true)
     try {
       const linhas: (string | number)[][] = [
-        ...aniversarios.map((p) => ['Aniversário', p.nome, p.area ?? '', `${pad2(p.dia)}/${pad2(mes)}`, '']),
-        ...tempos.map((p) => ['Tempo de casa', p.nome, p.area ?? '', `${pad2(p.dia)}/${pad2(mes)}`, String(p.anos ?? '')]),
+        ...aniversarios.map((p) => ['Aniversário', p.nome, p.area ?? '', `${pad2(p.dia)}/${pad2(p.mes)}`, '']),
+        ...tempos.map((p) => ['Tempo de casa', p.nome, p.area ?? '', `${pad2(p.dia)}/${pad2(p.mes)}`, String(p.anos ?? '')]),
       ]
       await exportarXlsx({
         nomeArquivo: `aniversariantes-${mesNome}`,
@@ -185,11 +186,11 @@ export default function Aniversariantes() {
         <div className="sem-impressao"><BotaoVoltar /></div>
 
         {/* Cabeçalho do relatório (com logo; aparece na impressão/PDF) */}
-        <CabecalhoImpressao titulo={`Aniversariantes de ${mesTitulo}`} filtros={filtrosTexto} />
+        <CabecalhoImpressao titulo={anoTodo ? 'Aniversariantes do ano todo' : `Aniversariantes de ${mesTitulo}`} filtros={filtrosTexto} />
         <div className="print-only mb-4 -mt-2 text-sm">{empresa}</div>
 
         <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 sem-impressao">
-          <h1 className="titulo-hero text-[1.75rem] text-tinta">🎂 Aniversariantes de {mesTitulo}</h1>
+          <h1 className="titulo-hero text-[1.75rem] text-tinta">🎂 {anoTodo ? 'Aniversariantes do ano todo' : `Aniversariantes de ${mesTitulo}`}</h1>
           {ehMesAtual && (
             <span className="rounded-full bg-[#eef7e3] px-2.5 py-0.5 text-[0.6875rem] font-bold uppercase tracking-wide text-verde-escuro">Mês atual</span>
           )}
@@ -201,6 +202,7 @@ export default function Aniversariantes() {
             <ChevronLeft size={18} aria-hidden />
           </button>
           <select value={mesSel} onChange={(e) => setMesSel(Number(e.target.value))} className="rounded-lg border border-borda-forte bg-white px-3 py-2 text-sm font-medium text-tinta focus:border-marca focus:outline focus:outline-2 focus:outline-offset-[-1px] focus:outline-marca">
+            <option value={0}>Ano todo</option>
             {NOMES_MESES.map((nome, i) => (
               <option key={i} value={i + 1}>
                 {nome[0].toUpperCase() + nome.slice(1)}{i + 1 === mesAtual ? ' • atual' : ''}
@@ -261,7 +263,7 @@ export default function Aniversariantes() {
 
         {temFiltro && dados !== null && (
           <p className="mt-2 text-xs text-tinta-3 sem-impressao">
-            {totalFiltrado} de {totalMes} {totalMes === 1 ? 'pessoa' : 'pessoas'} em {mesNome}.
+            {totalFiltrado} de {totalMes} {totalMes === 1 ? 'pessoa' : 'pessoas'} em {periodoLabel}.
           </p>
         )}
 
@@ -307,7 +309,7 @@ export default function Aniversariantes() {
                         {p.area && <span className="block truncate text-xs text-tinta-3">{p.area}</span>}
                       </span>
                       {p.hoje && <TagHoje />}
-                      <span className="flex-none text-sm text-tinta-3">{pad2(p.dia)}/{pad2(mes)}</span>
+                      <span className="flex-none text-sm text-tinta-3">{pad2(p.dia)}/{pad2(p.mes)}</span>
                     </li>
                   ))}
                 </ul>
@@ -329,7 +331,7 @@ export default function Aniversariantes() {
                         {p.area && <span className="block truncate text-xs text-tinta-3">{p.area}</span>}
                       </span>
                       {p.hoje && <TagHoje />}
-                      <span className="flex-none text-sm text-tinta-3">{pad2(p.dia)}/{pad2(mes)}</span>
+                      <span className="flex-none text-sm text-tinta-3">{pad2(p.dia)}/{pad2(p.mes)}</span>
                     </li>
                   ))}
                 </ul>
@@ -341,16 +343,16 @@ export default function Aniversariantes() {
                 {areaSel ? (
                   <>
                     <p className="text-[0.9375rem] font-semibold text-tinta">Nenhum aniversariante nesta área</p>
-                    <p className="mt-1 text-sm text-tinta-3">Ninguém de {areaSel} em {mesNome}. <button type="button" onClick={limparFiltros} className="font-medium text-marca-texto hover:text-marca-escura">Limpar filtro</button>.</p>
+                    <p className="mt-1 text-sm text-tinta-3">Ninguém de {areaSel} em {periodoLabel}. <button type="button" onClick={limparFiltros} className="font-medium text-marca-texto hover:text-marca-escura">Limpar filtro</button>.</p>
                   </>
                 ) : temFiltro ? (
                   <>
                     <p className="text-[0.9375rem] font-semibold text-tinta">Nenhum resultado</p>
-                    <p className="mt-1 text-sm text-tinta-3">Ninguém em {mesNome} corresponde ao filtro. <button type="button" onClick={limparFiltros} className="font-medium text-marca-texto hover:text-marca-escura">Limpar filtro</button>.</p>
+                    <p className="mt-1 text-sm text-tinta-3">Ninguém em {periodoLabel} corresponde ao filtro. <button type="button" onClick={limparFiltros} className="font-medium text-marca-texto hover:text-marca-escura">Limpar filtro</button>.</p>
                   </>
                 ) : (
                   <>
-                    <p className="text-[0.9375rem] font-semibold text-tinta">Ninguém em {mesNome}</p>
+                    <p className="text-[0.9375rem] font-semibold text-tinta">Ninguém em {periodoLabel}</p>
                     <p className="mt-1 text-sm text-tinta-3">Não há aniversários nem tempo de casa a comemorar neste mês.</p>
                   </>
                 )}

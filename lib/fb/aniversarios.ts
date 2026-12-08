@@ -87,6 +87,7 @@ export function mesAtualSP(): number {
 export interface PessoaMes {
   nome: string
   dia: number
+  mes: number // mês (1-12) do aniversário/admissão (útil na visão "ano todo")
   hoje: boolean
   foto?: string | null
   anos?: number
@@ -103,12 +104,14 @@ export interface AniversariantesMes {
   tempos: PessoaMes[]
 }
 
-/** Aniversariantes de um mês (padrão: mês atual em São Paulo). */
+/** Aniversariantes de um mês (padrão: mês atual em São Paulo). Passe mesSel = 0
+ *  para a visão "ano todo" (todos os meses de uma vez, útil ao filtrar por área). */
 export async function aniversariantesDoMes(mesSel?: number): Promise<AniversariantesMes> {
   const snap = await getDocs(collection(db(), 'aniversarios')).catch(() => null)
   const { dia, mes: mesAtual, ano } = hojeSaoPaulo()
-  const alvo = mesSel && mesSel >= 1 && mesSel <= 12 ? mesSel : mesAtual
-  const ehMesAtual = alvo === mesAtual
+  const anoTodo = mesSel === 0
+  const alvo = anoTodo ? 0 : (mesSel && mesSel >= 1 && mesSel <= 12 ? mesSel : mesAtual)
+  const ehMesAtual = !anoTodo && alvo === mesAtual
   const aniversarios: PessoaMes[] = []
   const tempos: PessoaMes[] = []
 
@@ -118,26 +121,29 @@ export async function aniversariantesDoMes(mesSel?: number): Promise<Aniversaria
     if (!nome) continue
     const foto = (x.foto as string) ?? null
     const area = (x.area as string) ?? null
+    const am = Number(x.aniv_mes)
+    const dm = Number(x.adm_mes)
 
-    if (x.aniv_mes === alvo && x.aniv_dia) {
-      aniversarios.push({ nome, dia: Number(x.aniv_dia), hoje: ehMesAtual && x.aniv_dia === dia, foto, area })
+    if (x.aniv_dia && am >= 1 && am <= 12 && (anoTodo || am === alvo)) {
+      aniversarios.push({ nome, dia: Number(x.aniv_dia), mes: am, hoje: am === mesAtual && Number(x.aniv_dia) === dia, foto, area })
     }
-    if (x.adm_mes === alvo && x.adm_dia && x.adm_ano) {
+    if (x.adm_dia && x.adm_ano && dm >= 1 && dm <= 12 && (anoTodo || dm === alvo)) {
       const anos = ano - Number(x.adm_ano)
-      if (anos >= 1) tempos.push({ nome, dia: Number(x.adm_dia), hoje: ehMesAtual && x.adm_dia === dia, anos, foto, area })
+      if (anos >= 1) tempos.push({ nome, dia: Number(x.adm_dia), mes: dm, hoje: dm === mesAtual && Number(x.adm_dia) === dia, anos, foto, area })
     }
   }
 
-  const porDia = (a: PessoaMes, b: PessoaMes) => a.dia - b.dia || a.nome.localeCompare(b.nome)
-  aniversarios.sort(porDia)
-  tempos.sort(porDia)
+  // Na visão "ano todo", ordena por mês e depois por dia; num mês só, por dia.
+  const ord = (a: PessoaMes, b: PessoaMes) => a.mes - b.mes || a.dia - b.dia || a.nome.localeCompare(b.nome)
+  aniversarios.sort(ord)
+  tempos.sort(ord)
 
   return {
     mes: alvo,
-    mesNome: NOMES_MESES[alvo - 1],
+    mesNome: anoTodo ? 'ano' : NOMES_MESES[alvo - 1],
     mesAtual,
     ehMesAtual,
-    temHoje: ehMesAtual && (aniversarios.some((p) => p.hoje) || tempos.some((p) => p.hoje)),
+    temHoje: aniversarios.some((p) => p.hoje) || tempos.some((p) => p.hoje),
     aniversarios,
     tempos,
   }
