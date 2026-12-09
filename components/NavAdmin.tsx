@@ -23,6 +23,7 @@ import {
   TriangleAlert,
   GalleryHorizontal,
   Mail,
+  ShieldAlert,
 } from 'lucide-react'
 import { podeVer, type Permissoes } from '@/lib/permissoes'
 
@@ -32,6 +33,7 @@ type Item = {
   Icone: typeof LayoutDashboard
   exato?: boolean
   super?: boolean // só aparece para o Super Admin
+  genteCultura?: boolean // só aparece para quem lê o Protocolo de Assédio (papel gente_cultura ou semente)
   tela?: string   // id da tela no modelo de permissões (filtra por acesso)
 }
 type Grupo = { id: string; titulo: string; abertoPadrao: boolean; itens: Item[] }
@@ -59,6 +61,7 @@ const GRUPOS: Grupo[] = [
     itens: [
       { href: '/admin/mural', rotulo: 'Mural', Icone: Megaphone, exato: true, tela: 'mural' },
       { href: '/admin/mural/moderacao', rotulo: 'Moderação', Icone: ShieldQuestion, tela: 'moderacao' },
+      { href: '/admin/assedio', rotulo: 'Protocolo de Assédio', Icone: ShieldAlert, genteCultura: true },
     ],
   },
   {
@@ -106,11 +109,15 @@ const GRUPOS: Grupo[] = [
 export function NavAdmin({
   pendentes,
   souSuper,
+  genteCultura,
+  assedioNovos = 0,
   permissoes,
   aoNavegar,
 }: {
   pendentes: number
   souSuper: boolean
+  genteCultura?: boolean
+  assedioNovos?: number
   permissoes?: Permissoes
   aoNavegar?: () => void
 }) {
@@ -124,6 +131,7 @@ export function NavAdmin({
   //  - sem permissões (fallback), mantém o comportamento antigo.
   const temPerm = !!permissoes && Object.keys(permissoes).length > 0
   const itemVisivel = (it: Item) => {
+    if (it.genteCultura) return !!genteCultura
     if (it.super) return souSuper
     if (temPerm && it.tela) return podeVer(permissoes, it.tela)
     return true
@@ -157,6 +165,11 @@ export function NavAdmin({
         {it.href === '/admin/canal' && pendentes > 0 && (
           <span className="rounded-full bg-critico px-1.5 text-[11px] font-semibold leading-5 text-white tabular">
             {pendentes}
+          </span>
+        )}
+        {it.href === '/admin/assedio' && assedioNovos > 0 && (
+          <span className="rounded-full bg-critico px-1.5 text-[11px] font-semibold leading-5 text-white tabular">
+            {assedioNovos}
           </span>
         )}
       </Link>

@@ -8,6 +8,7 @@ import { configurado } from '@/lib/firebase'
 import { observarLogin, sair, type User } from '@/lib/fb/auth'
 import { getConfig } from '@/lib/fb/publico'
 import { listarManifestacoes } from '@/lib/fb/admin'
+import { podeVerRelatosAssedio, listarRelatosAssedio } from '@/lib/fb/assedio'
 import { minhaConta, definirNovaSenhaInicial, diagnosticoAcesso, type Conta, type DiagnosticoAcesso } from '@/lib/fb/usuarios'
 import { PERFIL_POR_ID } from '@/lib/permissoes'
 import { TelaConfiguracao } from '@/components/TelaConfiguracao'
@@ -25,10 +26,24 @@ export default function LayoutAdmin({ children }: { children: React.ReactNode })
   const [conta, setConta] = useState<Conta | null | undefined>(undefined)
   const [empresa, setEmpresa] = useState('Soulan Recursos Humanos')
   const [pendentes, setPendentes] = useState(0)
+  const [genteCultura, setGenteCultura] = useState(false)
+  const [assedioNovos, setAssedioNovos] = useState(0)
   const [menuAberto, setMenuAberto] = useState(false)
 
   const atualizarPendentes = useCallback(() => {
     listarManifestacoes().then((ms) => setPendentes(contarNaoVistas(ms))).catch(() => {})
+  }, [])
+
+  const atualizarAssedio = useCallback(() => {
+    podeVerRelatosAssedio()
+      .then((ok) => {
+        setGenteCultura(ok)
+        if (!ok) { setAssedioNovos(0); return }
+        listarRelatosAssedio()
+          .then((rs) => setAssedioNovos(rs.filter((r) => r.status === 'recebido').length))
+          .catch(() => {})
+      })
+      .catch(() => {})
   }, [])
 
   useEffect(() => {
@@ -42,17 +57,18 @@ export default function LayoutAdmin({ children }: { children: React.ReactNode })
       getConfig().then((c) => setEmpresa(c.empresa_nome)).catch(() => {})
       const c = await minhaConta().catch(() => null)
       setConta(c)
-      if (c && c.ativo) atualizarPendentes()
+      if (c && c.ativo) { atualizarPendentes(); atualizarAssedio() }
     })
     return cancelar
-  }, [router, atualizarPendentes])
+  }, [router, atualizarPendentes, atualizarAssedio])
 
   // Atualiza o badge sozinho: ao navegar, ao voltar o foco, e quando a moderação
   // avisa que algo mudou (manifestação vista/respondida/concluída).
   useEffect(() => {
     if (!conta || !conta.ativo) return
     atualizarPendentes()
-    const aoFocar = () => atualizarPendentes()
+    atualizarAssedio()
+    const aoFocar = () => { atualizarPendentes(); atualizarAssedio() }
     const aoMudar = () => atualizarPendentes()
     window.addEventListener('focus', aoFocar)
     window.addEventListener('manifestacoes:mudou', aoMudar)
@@ -60,7 +76,7 @@ export default function LayoutAdmin({ children }: { children: React.ReactNode })
       window.removeEventListener('focus', aoFocar)
       window.removeEventListener('manifestacoes:mudou', aoMudar)
     }
-  }, [caminho, conta, atualizarPendentes])
+  }, [caminho, conta, atualizarPendentes, atualizarAssedio])
 
   if (!configurado()) return <TelaConfiguracao />
 
@@ -174,7 +190,7 @@ export default function LayoutAdmin({ children }: { children: React.ReactNode })
         <div className="fio-marca mx-4 my-3" aria-hidden />
 
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <NavAdmin pendentes={pendentes} souSuper={souSuper} permissoes={conta.permissoes} aoNavegar={() => setMenuAberto(false)} />
+          <NavAdmin pendentes={pendentes} souSuper={souSuper} genteCultura={genteCultura} assedioNovos={assedioNovos} permissoes={conta.permissoes} aoNavegar={() => setMenuAberto(false)} />
         </div>
 
         <div className="border-t border-borda px-4 py-3">

@@ -12,8 +12,9 @@
 // de custo), para que a equipe consiga atuar e acolher a pessoa. Os
 // anexos ficam na coleção `assedio_anexos`, também restrita a G&C.
 // =============================================================
-import { addDoc, collection, doc, getDoc, setDoc } from 'firebase/firestore'
+import { addDoc, collection, doc, getDoc, getDocs, query, setDoc, updateDoc, where } from 'firebase/firestore'
 import { db, auth } from '../firebase'
+import { EMAIL_SEMENTE } from './usuarios'
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 
@@ -199,4 +200,103 @@ export async function enviarRelatoAssedio(p: {
   }
 
   return { ok: true }
+}
+
+// -------------------------------------------------------------
+// Leitura e tratamento dos relatos (caixa de entrada de Gente e Cultura).
+// As Regras do Firestore já travam estas coleções em ehGenteCultura():
+// só a conta semente ou quem tem o papel 'gente_cultura' lê/trata.
+// -------------------------------------------------------------
+export type StatusRelato = 'recebido' | 'em_apuracao' | 'concluido' | 'arquivado'
+
+export const STATUS_RELATO_LABEL: Record<StatusRelato, string> = {
+  recebido: 'Recebido',
+  em_apuracao: 'Em apuração',
+  concluido: 'Concluído',
+  arquivado: 'Arquivado',
+}
+
+export const STATUS_RELATO_ORDEM: StatusRelato[] = ['recebido', 'em_apuracao', 'concluido', 'arquivado']
+
+export interface RelatoAssedio {
+  id: string
+  relato: string
+  nome: string
+  email: string
+  centro_custo: string
+  autor_uid: string | null
+  tem_anexo: boolean
+  qtd_anexos: number
+  status: StatusRelato
+  criado_em: string
+  atualizado_em: string
+}
+
+export interface AnexoRelatoDoc extends AnexoRelato {
+  id: string
+}
+
+/** Quem pode ler/tratar os relatos: espelha ehGenteCultura() das Regras
+ *  (conta semente OU papel 'gente_cultura' em /admins ou /funcionarios). Um
+ *  Master/Diretoria sem o papel NÃO entra — é por desenho do canal restrito. */
+export async function podeVerRelatosAssedio(): Promise<boolean> {
+  const u = auth().currentUser
+  if (!u) return false
+  if ((u.email ?? '').toLowerCase() === EMAIL_SEMENTE) return true
+  const temGC = (d: Record<string, unknown> | undefined) => {
+    if (!d || d.ativo === false) return false
+    const papeis = Array.isArray(d.papeis) ? (d.papeis as string[]) : []
+    return papeis.includes('gente_cultura')
+  }
+  const adm = await getDoc(doc(db(), 'admins', u.uid)).catch(() => null)
+  if (adm && adm.exists() && temGC(adm.data() as Record<string, unknown>)) return true
+  const func = await getDoc(doc(db(), 'funcionarios', u.uid)).catch(() => null)
+  if (func && func.exists() && temGC(func.data() as Record<string, unknown>)) return true
+  return false
+}
+
+/** Lista todos os relatos, mais recentes primeiro. */
+export async function listarRelatosAssedio(): Promise<RelatoAssedio[]> {
+  const snap = await getDocs(collection(db(), 'assedio_relatos'))
+  return snap.docs
+    .map((d) => {
+      const x = d.data() as Record<string, unknown>
+      return {
+        id: d.id,
+        relato: String(x.relato ?? ''),
+        nome: String(x.nome ?? ''),
+        email: String(x.email ?? ''),
+        centro_custo: String(x.centro_custo ?? ''),
+        autor_uid: (x.autor_uid as string) ?? null,
+        tem_anexo: x.tem_anexo === true,
+        qtd_anexos: Number(x.qtd_anexos ?? 0),
+        status: (STATUS_RELATO_ORDEM.includes(x.status as StatusRelato) ? x.status : 'recebido') as StatusRelato,
+        criado_em: String(x.criado_em ?? ''),
+        atualizado_em: String(x.atualizado_em ?? ''),
+      }
+    })
+    .sort((a, b) => b.criado_em.localeCompare(a.criado_em))
+}
+
+/** Anexos (prints, PDF, fotos) de um relato, como data URLs. */
+export async function getAnexosRelato(relatoId: string): Promise<AnexoRelatoDoc[]> {
+  const snap = await getDocs(query(collection(db(), 'assedio_anexos'), where('relato_id', '==', relatoId)))
+  return snap.docs.map((d) => {
+    const x = d.data() as Record<string, unknown>
+    return {
+      id: d.id,
+      tipo: x.tipo === 'imagem' ? 'imagem' : 'documento',
+      nome: String(x.nome ?? 'anexo'),
+      dados: String(x.dados ?? ''),
+    }
+  })
+}
+
+/** Muda o status de um relato (e carimba a data da última mudança). */
+export async function atualizarStatusRelato(id: string, status: StatusRelato): Promise<void> {
+  if (!STATUS_RELATO_ORDEM.includes(status)) throw new Error('Status inválido.')
+  await updateDoc(doc(db(), 'assedio_relatos', id), {
+    status,
+    atualizado_em: new Date().toISOString(),
+  })
 }
