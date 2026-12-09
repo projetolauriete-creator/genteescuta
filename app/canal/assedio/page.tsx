@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import Link from '@/components/LinkSemPrefetch'
-import { ShieldCheck, ArrowLeft, ArrowRight, MessageSquareWarning, Copy, Check, Pencil, Save, X, MessageSquareText } from 'lucide-react'
+import { ShieldCheck, ArrowLeft, ArrowRight, MessageSquareWarning, Copy, Check, Pencil, Save, X, MessageSquareText, Clock } from 'lucide-react'
 import { configurado } from '@/lib/firebase'
 import { getConfig } from '@/lib/fb/publico'
 import { observarLogin } from '@/lib/fb/auth'
@@ -11,8 +11,11 @@ import {
   getMensagensModeloAssedio,
   salvarMensagensModeloAssedio,
   podeEditarAssedio,
+  meusRelatosAssedio,
+  STATUS_RELATO_LABEL,
   MENSAGENS_MODELO_ASSEDIO_PADRAO,
   type MensagensModeloAssedio,
+  type RelatoAssedio,
 } from '@/lib/fb/assedio'
 import { CabecalhoPublico, RodapePublico } from '@/components/CabecalhoPublico'
 import { TelaConfiguracao } from '@/components/TelaConfiguracao'
@@ -105,6 +108,9 @@ export default function ProtocoloAssedio() {
           </div>
         </section>
 
+        {/* Acompanhamento dos relatos do próprio autor (só logado e com relatos) */}
+        <MeusRelatos />
+
         {/* Mensagens-modelo logo abaixo do destaque */}
         <section className="mt-5">
           <MensagensModelo />
@@ -112,6 +118,65 @@ export default function ProtocoloAssedio() {
       </main>
       <RodapePublico />
     </div>
+  )
+}
+
+// -------------------------------------------------------------
+// Acompanhamento: quem está logado vê os próprios relatos, o status e as
+// respostas de Gente e Cultura. Quem enviou sem login (anônimo) não tem como
+// reler aqui — o retorno é feito pelo e-mail informado.
+// -------------------------------------------------------------
+function MeusRelatos() {
+  const [relatos, setRelatos] = useState<RelatoAssedio[] | null>(null)
+
+  useEffect(() => {
+    const cancelar = observarLogin((u) => {
+      if (!u) { setRelatos(null); return }
+      meusRelatosAssedio().then(setRelatos).catch(() => setRelatos(null))
+    })
+    return cancelar
+  }, [])
+
+  if (!relatos || relatos.length === 0) return null
+
+  return (
+    <section className="mt-9">
+      <h2 className="titulo-secao text-tinta">Acompanhe os seus relatos</h2>
+      <p className="mt-1 text-sm leading-6 text-tinta-2">
+        O andamento do que você enviou e as respostas da equipe de Gente e Cultura. Este conteúdo é visível só para você.
+      </p>
+      <div className="mt-4 space-y-3">
+        {relatos.map((r) => (
+          <div key={r.id} className="cartao-g p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs text-tinta-3">
+                <Clock size={13} aria-hidden /> Enviado em {new Date(r.criado_em).toLocaleDateString('pt-BR')}
+              </span>
+              <span className="rounded-full bg-marca-clara px-2.5 py-0.5 text-[0.6875rem] font-semibold text-marca-texto">
+                {STATUS_RELATO_LABEL[r.status]}
+              </span>
+            </div>
+            <p className="mt-2.5 whitespace-pre-wrap text-sm leading-6 text-tinta-2">{r.relato}</p>
+
+            {r.respostas.length > 0 && (
+              <div className="mt-4 border-t border-borda pt-3">
+                <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-tinta-2">
+                  <MessageSquareText size={13} aria-hidden /> Respostas da equipe de Gente e Cultura
+                </p>
+                <ul className="space-y-2">
+                  {r.respostas.map((resp, i) => (
+                    <li key={i} className="rounded-lg border border-[#bfe3bf] bg-[#eff8ef] p-3">
+                      <p className="whitespace-pre-wrap text-sm leading-relaxed text-[#0b5d0b]">{resp.mensagem}</p>
+                      <p className="mt-1.5 text-[11px] text-[#2f7d2f]">{new Date(resp.criado_em).toLocaleDateString('pt-BR')}</p>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
   )
 }
 

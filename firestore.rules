@@ -226,7 +226,11 @@ service cloud.firestore {
     match /assedio_relatos/{id} {
       allow create: if request.resource.data.autor_uid == null
         || (request.auth != null && request.resource.data.autor_uid == request.auth.uid);
-      allow read, update, delete: if ehGenteCultura();
+      // Gente e Cultura lê e trata tudo. O próprio autor (logado) relê o SEU
+      // relato para acompanhar o andamento e ler as respostas de G&C.
+      allow read: if ehGenteCultura()
+        || (request.auth != null && resource.data.autor_uid == request.auth.uid);
+      allow update, delete: if ehGenteCultura();
     }
 
     // Anexos do relato (prints, PDF, fotos): um doc por arquivo, ligado ao

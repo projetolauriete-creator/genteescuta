@@ -218,6 +218,12 @@ export const STATUS_RELATO_LABEL: Record<StatusRelato, string> = {
 
 export const STATUS_RELATO_ORDEM: StatusRelato[] = ['recebido', 'em_apuracao', 'concluido', 'arquivado']
 
+export interface RespostaRelato {
+  mensagem: string
+  autor: string
+  criado_em: string
+}
+
 export interface RelatoAssedio {
   id: string
   relato: string
@@ -228,6 +234,7 @@ export interface RelatoAssedio {
   tem_anexo: boolean
   qtd_anexos: number
   status: StatusRelato
+  respostas: RespostaRelato[]
   criado_em: string
   atualizado_em: string
 }
@@ -271,11 +278,75 @@ export async function listarRelatosAssedio(): Promise<RelatoAssedio[]> {
         tem_anexo: x.tem_anexo === true,
         qtd_anexos: Number(x.qtd_anexos ?? 0),
         status: (STATUS_RELATO_ORDEM.includes(x.status as StatusRelato) ? x.status : 'recebido') as StatusRelato,
+        respostas: normalizarRespostas(x.respostas),
         criado_em: String(x.criado_em ?? ''),
         atualizado_em: String(x.atualizado_em ?? ''),
       }
     })
     .sort((a, b) => b.criado_em.localeCompare(a.criado_em))
+}
+
+function normalizarRespostas(v: unknown): RespostaRelato[] {
+  if (!Array.isArray(v)) return []
+  return v
+    .map((r) => {
+      const o = (r ?? {}) as Record<string, unknown>
+      return { mensagem: String(o.mensagem ?? ''), autor: String(o.autor ?? ''), criado_em: String(o.criado_em ?? '') }
+    })
+    .filter((r) => r.mensagem)
+    .sort((a, b) => a.criado_em.localeCompare(b.criado_em))
+}
+
+/** Relatos do próprio autor (para ele acompanhar e ler as respostas de G&C).
+ *  As Regras liberam a leitura quando autor_uid == o usuário logado. */
+export async function meusRelatosAssedio(): Promise<RelatoAssedio[]> {
+  const u = auth().currentUser
+  if (!u) return []
+  const snap = await getDocs(query(collection(db(), 'assedio_relatos'), where('autor_uid', '==', u.uid)))
+  return snap.docs
+    .map((d) => {
+      const x = d.data() as Record<string, unknown>
+      return {
+        id: d.id,
+        relato: String(x.relato ?? ''),
+        nome: String(x.nome ?? ''),
+        email: String(x.email ?? ''),
+        centro_custo: String(x.centro_custo ?? ''),
+        autor_uid: (x.autor_uid as string) ?? null,
+        tem_anexo: x.tem_anexo === true,
+        qtd_anexos: Number(x.qtd_anexos ?? 0),
+        status: (STATUS_RELATO_ORDEM.includes(x.status as StatusRelato) ? x.status : 'recebido') as StatusRelato,
+        respostas: normalizarRespostas(x.respostas),
+        criado_em: String(x.criado_em ?? ''),
+        atualizado_em: String(x.atualizado_em ?? ''),
+      }
+    })
+    .sort((a, b) => b.criado_em.localeCompare(a.criado_em))
+}
+
+/** Gente e Cultura responde ao autor do relato (acolhimento/suporte). A resposta
+ *  entra no histórico do relato; o autor logado a vê em "Meus relatos". Ao
+ *  responder, um relato ainda "Recebido" passa para "Em apuração". */
+export async function responderRelatoAssedio(id: string, mensagem: string): Promise<RespostaRelato> {
+  const texto = String(mensagem ?? '').trim()
+  if (texto.length < 2) throw new Error('Escreva a resposta antes de enviar.')
+  if (texto.length > 5000) throw new Error('A resposta é muito longa (máx. 5.000 caracteres).')
+  const resposta: RespostaRelato = {
+    mensagem: texto,
+    autor: auth().currentUser?.email ?? 'Gente e Cultura',
+    criado_em: new Date().toISOString(),
+  }
+  const ref = doc(db(), 'assedio_relatos', id)
+  const snap = await getDoc(ref)
+  const atual = (snap.exists() ? snap.data() : {}) as Record<string, unknown>
+  const respostas = normalizarRespostas(atual.respostas)
+  const statusAtual = atual.status as StatusRelato | undefined
+  await updateDoc(ref, {
+    respostas: [...respostas, resposta],
+    atualizado_em: resposta.criado_em,
+    status: !statusAtual || statusAtual === 'recebido' ? 'em_apuracao' : statusAtual,
+  })
+  return resposta
 }
 
 /** Anexos (prints, PDF, fotos) de um relato, como data URLs. */

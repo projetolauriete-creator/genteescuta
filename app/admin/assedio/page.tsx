@@ -1,11 +1,12 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { ShieldAlert, Lock, Paperclip, Mail, Building2, Clock, ChevronDown, Loader2, FileText, Download } from 'lucide-react'
+import { Lock, Paperclip, Mail, Building2, Clock, ChevronDown, Loader2, FileText, Download, Send, MessageSquareText } from 'lucide-react'
 import {
   listarRelatosAssedio,
   getAnexosRelato,
   atualizarStatusRelato,
+  responderRelatoAssedio,
   podeVerRelatosAssedio,
   STATUS_RELATO_LABEL,
   STATUS_RELATO_ORDEM,
@@ -77,6 +78,18 @@ export default function PaginaAssedio() {
     } finally {
       setBusyId(null)
     }
+  }
+
+  async function responder(id: string, mensagem: string) {
+    setErro(null)
+    const resposta = await responderRelatoAssedio(id, mensagem)
+    setRelatos((prev) =>
+      prev.map((r) =>
+        r.id === id
+          ? { ...r, respostas: [...r.respostas, resposta], status: r.status === 'recebido' ? 'em_apuracao' : r.status }
+          : r,
+      ),
+    )
   }
 
   if (acesso === false) {
@@ -156,6 +169,7 @@ export default function PaginaAssedio() {
                   aberto={aberto === r.id}
                   onAbrir={() => setAberto(aberto === r.id ? null : r.id)}
                   onStatus={(s) => mudarStatus(r.id, s)}
+                  onResponder={(msg) => responder(r.id, msg)}
                   busy={busyId === r.id}
                 />
               ))}
@@ -186,16 +200,34 @@ function CartaoRelato({
   aberto,
   onAbrir,
   onStatus,
+  onResponder,
   busy,
 }: {
   relato: RelatoAssedio
   aberto: boolean
   onAbrir: () => void
   onStatus: (s: StatusRelato) => void
+  onResponder: (mensagem: string) => Promise<void>
   busy: boolean
 }) {
   const [anexos, setAnexos] = useState<AnexoRelatoDoc[] | null>(null)
   const [carregandoAnexos, setCarregandoAnexos] = useState(false)
+  const [resposta, setResposta] = useState('')
+  const [enviando, setEnviando] = useState(false)
+  const [erroResp, setErroResp] = useState<string | null>(null)
+
+  async function enviarResposta() {
+    setEnviando(true)
+    setErroResp(null)
+    try {
+      await onResponder(resposta)
+      setResposta('')
+    } catch (e) {
+      setErroResp(e instanceof Error ? e.message : 'Não consegui enviar a resposta.')
+    } finally {
+      setEnviando(false)
+    }
+  }
 
   useEffect(() => {
     if (aberto && relato.tem_anexo && anexos === null && !carregandoAnexos) {
@@ -278,6 +310,48 @@ function CartaoRelato({
               )}
             </div>
           )}
+
+          <div className="border-t border-borda pt-3">
+            <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-tinta-2">
+              <MessageSquareText size={13} aria-hidden /> Respostas para a pessoa
+            </p>
+            {relato.respostas.length > 0 ? (
+              <ul className="mb-3 space-y-2">
+                {relato.respostas.map((r, i) => (
+                  <li key={i} className="rounded-lg border border-[#bfe3bf] bg-[#eff8ef] p-3">
+                    <p className="whitespace-pre-wrap text-sm leading-relaxed text-[#0b5d0b]">{r.mensagem}</p>
+                    <p className="mt-1.5 text-[11px] text-[#2f7d2f]">{r.autor || 'Gente e Cultura'} · {formatarQuando(r.criado_em)}</p>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mb-3 text-xs text-tinta-3">Nenhuma resposta enviada ainda.</p>
+            )}
+
+            {relato.autor_uid ? (
+              <>
+                <textarea
+                  value={resposta}
+                  onChange={(e) => setResposta(e.target.value)}
+                  rows={3}
+                  placeholder="Escreva uma resposta de acolhimento ou orientação. A pessoa vê em “Meus relatos”."
+                  className="block w-full rounded-lg border border-borda-forte bg-white px-3.5 py-2.5 text-sm text-tinta placeholder:text-tinta-3 focus:border-marca focus:outline focus:outline-2 focus:outline-offset-[-1px] focus:outline-marca"
+                />
+                {erroResp && <p className="mt-1 text-xs font-medium text-critico">{erroResp}</p>}
+                <div className="mt-2">
+                  <Botao onClick={enviarResposta} disabled={enviando || resposta.trim().length < 2} className="!px-3.5 !py-2 !text-xs">
+                    {enviando ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <Send size={13} aria-hidden />}
+                    {enviando ? 'Enviando…' : 'Enviar resposta'}
+                  </Botao>
+                </div>
+              </>
+            ) : (
+              <p className="rounded-lg border border-[#f2dfae] bg-[#fdf7e7] px-3 py-2 text-xs leading-relaxed text-[#6b4a00]">
+                Este relato foi enviado sem login (anônimo no sistema), então não há como a pessoa ler uma resposta aqui.
+                Use o e-mail de contato acima para dar retorno.
+              </p>
+            )}
+          </div>
 
           <div className="flex flex-wrap items-center gap-2 border-t border-borda pt-3">
             <span className="mr-1 text-xs font-medium text-tinta-3">Marcar como:</span>
