@@ -57,7 +57,8 @@ export default function Inconsistencias() {
   function recarregar() {
     listarInconsistencias().then((d) => {
       setDocs(d)
-      setMesSel((atual) => (atual && d.some((x) => x.mes_ref === atual) ? atual : d[0]?.mes_ref ?? ''))
+      // Mantém "Todos os meses" (TODOS) ou o mês escolhido; senão cai no mais recente.
+      setMesSel((atual) => (atual === 'TODOS' || (atual && d.some((x) => x.mes_ref === atual)) ? atual : d[0]?.mes_ref ?? ''))
     }).catch(() => {}).finally(() => setCarregando(false))
   }
   useEffect(() => { minhaConta().then(setEu).catch(() => setEu(null)); recarregar() }, [])
@@ -83,8 +84,12 @@ export default function Inconsistencias() {
     () => todos.filter((i) => (!fSetor || i.setor === fSetor) && (!fFunc || i.funcionario === fFunc)),
     [todos, fSetor, fFunc],
   )
-  // Itens do mês selecionado (para cartões/barras/ranking).
-  const itensMes = useMemo(() => filtrados.filter((i) => i.mes === mesSel), [filtrados, mesSel])
+  // Itens do mês selecionado (ou de TODOS os meses) para cartões/barras/ranking.
+  const todosMeses = mesSel === 'TODOS'
+  const itensMes = useMemo(
+    () => (todosMeses ? filtrados : filtrados.filter((i) => i.mes === mesSel)),
+    [filtrados, mesSel, todosMeses],
+  )
   // Série de evolução: todos os meses, respeitando setor/funcionário.
   const serie = useMemo(() => {
     const ordem = [...docs].map((d) => d.mes_ref).sort((a, b) => a.localeCompare(b))
@@ -98,9 +103,12 @@ export default function Inconsistencias() {
   const COLUNAS = ['Mês', 'Setor', 'Funcionário', 'Quantidade']
   const linhasExport = () => itensMes.map((i) => [rotuloMes(i.mes), i.setor, i.funcionario, i.quantidade] as (string | number)[])
 
+  const rotuloPeriodo = todosMeses ? 'Todos os meses' : rotuloMes(mesSel)
+  const sufixoArquivo = todosMeses ? 'todos-os-meses' : (mesSel || 'geral')
+
   // CSV: só os dados crus (sem logo), para importar em outras ferramentas.
   function baixarCsv() {
-    baixarCSV(`inconsistencias_${mesSel || 'geral'}`, COLUNAS, linhasExport())
+    baixarCSV(`inconsistencias_${sufixoArquivo}`, COLUNAS, linhasExport())
   }
 
   // Planilha .xlsx com a identidade visual (logo + cabeçalho), via utilitário central.
@@ -108,8 +116,8 @@ export default function Inconsistencias() {
     setGerandoXlsx(true)
     try {
       await exportarXlsx({
-        nomeArquivo: `inconsistencias_${mesSel || 'geral'}`,
-        titulo: `Inconsistências: ${rotuloMes(mesSel)}`,
+        nomeArquivo: `inconsistencias_${sufixoArquivo}`,
+        titulo: `Inconsistências: ${rotuloPeriodo}`,
         filtros: filtroTexto,
         colunas: COLUNAS,
         linhas: linhasExport(),
@@ -163,6 +171,7 @@ export default function Inconsistencias() {
               <label className="text-sm">
                 <span className="mb-1 block text-xs font-medium text-tinta-3">Mês (cartões/barras/ranking)</span>
                 <select value={mesSel} onChange={(e) => setMesSel(e.target.value)} className={ENTRADA_SEL}>
+                  <option value="TODOS">Todos os meses</option>
                   {docs.map((d) => <option key={d.mes_ref} value={d.mes_ref}>{rotuloMes(d.mes_ref)}</option>)}
                 </select>
               </label>
@@ -195,7 +204,7 @@ export default function Inconsistencias() {
             </div>
 
             {/* Cabeçalho só do PDF (com logo) */}
-            <CabecalhoImpressao titulo={`Inconsistências: ${rotuloMes(mesSel)}`} filtros={filtroTexto} />
+            <CabecalhoImpressao titulo={`Inconsistências: ${rotuloPeriodo}`} filtros={filtroTexto} />
 
             <PainelMes itens={itensMes} />
 
