@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { Lock, Paperclip, Mail, Building2, Clock, ChevronDown, Loader2, FileText, Download, Send, MessageSquareText, UploadCloud, ShieldCheck } from 'lucide-react'
+import { Lock, Paperclip, Mail, Building2, Clock, ChevronDown, Loader2, FileText, Download, Send, MessageSquareText, UploadCloud, ShieldCheck, Heart } from 'lucide-react'
 import {
   listarRelatosAssedio,
   getAnexosRelato,
@@ -314,6 +314,9 @@ function CartaoRelato({
               {relato.tem_anexo && (
                 <span className="inline-flex items-center gap-1 text-marca"><Paperclip size={12} aria-hidden /> {relato.qtd_anexos} anexo{relato.qtd_anexos === 1 ? '' : 's'}</span>
               )}
+              {relato.avaliacao != null && (
+                <span className="inline-flex items-center gap-1 font-semibold text-marca"><Heart size={12} fill="currentColor" aria-hidden /> {relato.avaliacao}/5</span>
+              )}
             </span>
           </span>
         </button>
@@ -329,6 +332,26 @@ function CartaoRelato({
           <div className="rounded-lg bg-superficie-2 p-3.5">
             <p className="whitespace-pre-wrap text-sm leading-relaxed text-tinta">{relato.relato}</p>
           </div>
+
+          {relato.avaliacao != null && (
+            <div className="rounded-lg border border-[#bcd9f7] bg-marca-clara px-3.5 py-2.5">
+              <p className="text-xs font-semibold text-[#14498a]">Avaliação da pessoa sobre o atendimento</p>
+              <div className="mt-1 flex items-center gap-1">
+                {[1, 2, 3, 4, 5].map((i) => (
+                  <Heart
+                    key={i}
+                    size={16}
+                    aria-hidden
+                    fill={i <= relato.avaliacao! ? 'currentColor' : 'none'}
+                    className={i <= relato.avaliacao! ? 'text-marca' : 'text-borda-forte'}
+                  />
+                ))}
+                <span className="ml-1.5 text-xs text-[#14498a]">
+                  {relato.avaliacao} de 5{relato.avaliacao_em ? ` · avaliado em ${formatarQuando(relato.avaliacao_em)}` : ''}
+                </span>
+              </div>
+            </div>
+          )}
 
           <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-tinta-2">
             <a href={`mailto:${relato.email}`} className="inline-flex items-center gap-1.5 font-medium text-marca hover:underline">
