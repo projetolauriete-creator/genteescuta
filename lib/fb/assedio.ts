@@ -235,12 +235,35 @@ export interface RelatoAssedio {
   qtd_anexos: number
   status: StatusRelato
   respostas: RespostaRelato[]
+  avaliacao: number | null
+  avaliacao_em: string | null
   criado_em: string
   atualizado_em: string
 }
 
 export interface AnexoRelatoDoc extends AnexoRelato {
   id: string
+  origem: 'relato' | 'gc'
+}
+
+function parseRelato(id: string, x: Record<string, unknown>): RelatoAssedio {
+  const nota = Number(x.avaliacao)
+  return {
+    id,
+    relato: String(x.relato ?? ''),
+    nome: String(x.nome ?? ''),
+    email: String(x.email ?? ''),
+    centro_custo: String(x.centro_custo ?? ''),
+    autor_uid: (x.autor_uid as string) ?? null,
+    tem_anexo: x.tem_anexo === true,
+    qtd_anexos: Number(x.qtd_anexos ?? 0),
+    status: (STATUS_RELATO_ORDEM.includes(x.status as StatusRelato) ? x.status : 'recebido') as StatusRelato,
+    respostas: normalizarRespostas(x.respostas),
+    avaliacao: nota >= 1 && nota <= 5 ? nota : null,
+    avaliacao_em: x.avaliacao_em ? String(x.avaliacao_em) : null,
+    criado_em: String(x.criado_em ?? ''),
+    atualizado_em: String(x.atualizado_em ?? ''),
+  }
 }
 
 /** Quem pode ler/tratar os relatos: espelha ehGenteCultura() das Regras
@@ -266,23 +289,7 @@ export async function podeVerRelatosAssedio(): Promise<boolean> {
 export async function listarRelatosAssedio(): Promise<RelatoAssedio[]> {
   const snap = await getDocs(collection(db(), 'assedio_relatos'))
   return snap.docs
-    .map((d) => {
-      const x = d.data() as Record<string, unknown>
-      return {
-        id: d.id,
-        relato: String(x.relato ?? ''),
-        nome: String(x.nome ?? ''),
-        email: String(x.email ?? ''),
-        centro_custo: String(x.centro_custo ?? ''),
-        autor_uid: (x.autor_uid as string) ?? null,
-        tem_anexo: x.tem_anexo === true,
-        qtd_anexos: Number(x.qtd_anexos ?? 0),
-        status: (STATUS_RELATO_ORDEM.includes(x.status as StatusRelato) ? x.status : 'recebido') as StatusRelato,
-        respostas: normalizarRespostas(x.respostas),
-        criado_em: String(x.criado_em ?? ''),
-        atualizado_em: String(x.atualizado_em ?? ''),
-      }
-    })
+    .map((d) => parseRelato(d.id, d.data() as Record<string, unknown>))
     .sort((a, b) => b.criado_em.localeCompare(a.criado_em))
 }
 
@@ -304,23 +311,7 @@ export async function meusRelatosAssedio(): Promise<RelatoAssedio[]> {
   if (!u) return []
   const snap = await getDocs(query(collection(db(), 'assedio_relatos'), where('autor_uid', '==', u.uid)))
   return snap.docs
-    .map((d) => {
-      const x = d.data() as Record<string, unknown>
-      return {
-        id: d.id,
-        relato: String(x.relato ?? ''),
-        nome: String(x.nome ?? ''),
-        email: String(x.email ?? ''),
-        centro_custo: String(x.centro_custo ?? ''),
-        autor_uid: (x.autor_uid as string) ?? null,
-        tem_anexo: x.tem_anexo === true,
-        qtd_anexos: Number(x.qtd_anexos ?? 0),
-        status: (STATUS_RELATO_ORDEM.includes(x.status as StatusRelato) ? x.status : 'recebido') as StatusRelato,
-        respostas: normalizarRespostas(x.respostas),
-        criado_em: String(x.criado_em ?? ''),
-        atualizado_em: String(x.atualizado_em ?? ''),
-      }
-    })
+    .map((d) => parseRelato(d.id, d.data() as Record<string, unknown>))
     .sort((a, b) => b.criado_em.localeCompare(a.criado_em))
 }
 
@@ -349,18 +340,66 @@ export async function responderRelatoAssedio(id: string, mensagem: string): Prom
   return resposta
 }
 
-/** Anexos (prints, PDF, fotos) de um relato, como data URLs. */
+function parseAnexo(id: string, x: Record<string, unknown>): AnexoRelatoDoc {
+  return {
+    id,
+    tipo: x.tipo === 'imagem' ? 'imagem' : 'documento',
+    nome: String(x.nome ?? 'anexo'),
+    dados: String(x.dados ?? ''),
+    origem: x.origem === 'gc' ? 'gc' : 'relato',
+  }
+}
+
+/** Anexos (prints, PDF, fotos) de um relato, como data URLs. G&C lê todos. */
 export async function getAnexosRelato(relatoId: string): Promise<AnexoRelatoDoc[]> {
   const snap = await getDocs(query(collection(db(), 'assedio_anexos'), where('relato_id', '==', relatoId)))
-  return snap.docs.map((d) => {
-    const x = d.data() as Record<string, unknown>
-    return {
-      id: d.id,
-      tipo: x.tipo === 'imagem' ? 'imagem' : 'documento',
-      nome: String(x.nome ?? 'anexo'),
-      dados: String(x.dados ?? ''),
-    }
+  return snap.docs.map((d) => parseAnexo(d.id, d.data() as Record<string, unknown>))
+}
+
+/** Documentos anexados por Gente e Cultura (ex.: boletim de ocorrência), que o
+ *  AUTOR do relato pode ver — prova de que há medidas em andamento. As Regras
+ *  liberam a leitura do autor só para os anexos com origem 'gc' do seu relato. */
+export async function getDocumentosGcRelato(relatoId: string): Promise<AnexoRelatoDoc[]> {
+  const snap = await getDocs(
+    query(collection(db(), 'assedio_anexos'), where('relato_id', '==', relatoId), where('origem', '==', 'gc')),
+  )
+  return snap.docs.map((d) => parseAnexo(d.id, d.data() as Record<string, unknown>))
+}
+
+/** Teto por arquivo (data URL). Firestore trava o doc em ~1 MB. */
+export const MAX_BYTES_DOCUMENTO_GC = 900 * 1024
+
+/** Gente e Cultura anexa um documento ao relato (visível ao autor). Carimba o
+ *  autor_uid do relato para as Regras liberarem a leitura dele. */
+export async function anexarDocumentoGc(
+  relato: { id: string; autor_uid: string | null },
+  arquivo: { tipo: 'imagem' | 'documento'; nome: string; dados: string },
+): Promise<AnexoRelatoDoc> {
+  const dados = String(arquivo.dados ?? '')
+  if (!dados) throw new Error('Arquivo vazio.')
+  if (dados.length > MAX_BYTES_DOCUMENTO_GC * 1.4) {
+    throw new Error('Arquivo muito grande (máx. ~900 KB). Comprima ou envie um PDF menor.')
+  }
+  const ref = await addDoc(collection(db(), 'assedio_anexos'), {
+    relato_id: relato.id,
+    origem: 'gc',
+    autor_uid: relato.autor_uid ?? null,
+    tipo: arquivo.tipo === 'imagem' ? 'imagem' : 'documento',
+    nome: String(arquivo.nome ?? 'documento').slice(0, 200),
+    dados,
+    criado_em: new Date().toISOString(),
   })
+  return { id: ref.id, tipo: arquivo.tipo, nome: arquivo.nome, dados, origem: 'gc' }
+}
+
+/** O autor avalia o atendimento (1 a 5) quando o caso é concluído. As Regras
+ *  deixam o próprio autor gravar só os campos de avaliação no seu relato. */
+export async function avaliarRelatoAssedio(id: string, nota: number): Promise<string> {
+  const n = Math.round(Number(nota))
+  if (!(n >= 1 && n <= 5)) throw new Error('Escolha de 1 a 5 corações.')
+  const quando = new Date().toISOString()
+  await updateDoc(doc(db(), 'assedio_relatos', id), { avaliacao: n, avaliacao_em: quando })
+  return quando
 }
 
 /** Muda o status de um relato (e carimba a data da última mudança). */

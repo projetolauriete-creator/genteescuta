@@ -230,7 +230,16 @@ service cloud.firestore {
       // relato para acompanhar o andamento e ler as respostas de G&C.
       allow read: if ehGenteCultura()
         || (request.auth != null && resource.data.autor_uid == request.auth.uid);
-      allow update, delete: if ehGenteCultura();
+      // G&C trata tudo. O autor só pode gravar a própria AVALIAÇÃO (1 a 5) do
+      // atendimento quando o caso é concluído: nenhum outro campo muda.
+      allow update: if ehGenteCultura()
+        || (request.auth != null
+            && resource.data.autor_uid == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['avaliacao', 'avaliacao_em'])
+            && request.resource.data.avaliacao is int
+            && request.resource.data.avaliacao >= 1
+            && request.resource.data.avaliacao <= 5);
+      allow delete: if ehGenteCultura();
     }
 
     // Anexos do relato (prints, PDF, fotos): um doc por arquivo, ligado ao
@@ -239,7 +248,13 @@ service cloud.firestore {
     match /assedio_anexos/{id} {
       allow create: if request.resource.data.relato_id is string
         && request.resource.data.relato_id.size() > 0;
-      allow read, update, delete: if ehGenteCultura();
+      // G&C lê todos os anexos. O AUTOR lê só os documentos que G&C anexou ao
+      // SEU relato (origem 'gc'), para ver as medidas em andamento.
+      allow read: if ehGenteCultura()
+        || (request.auth != null
+            && resource.data.get('origem', '') == 'gc'
+            && resource.data.get('autor_uid', '') == request.auth.uid);
+      allow update, delete: if ehGenteCultura();
     }
 
     // -------- Humor da equipe (clima) — CSV importado pelo admin.

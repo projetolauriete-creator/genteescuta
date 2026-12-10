@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import Link from '@/components/LinkSemPrefetch'
-import { ShieldCheck, ArrowLeft, ArrowRight, MessageSquareWarning, Copy, Check, Pencil, Save, X, MessageSquareText, Clock } from 'lucide-react'
+import { ShieldCheck, ArrowLeft, ArrowRight, MessageSquareWarning, Copy, Check, Pencil, Save, X, MessageSquareText, Clock, FileText, Download } from 'lucide-react'
 import { configurado } from '@/lib/firebase'
 import { getConfig } from '@/lib/fb/publico'
 import { observarLogin } from '@/lib/fb/auth'
@@ -12,11 +12,15 @@ import {
   salvarMensagensModeloAssedio,
   podeEditarAssedio,
   meusRelatosAssedio,
+  getDocumentosGcRelato,
+  avaliarRelatoAssedio,
   STATUS_RELATO_LABEL,
   MENSAGENS_MODELO_ASSEDIO_PADRAO,
   type MensagensModeloAssedio,
   type RelatoAssedio,
+  type AnexoRelatoDoc,
 } from '@/lib/fb/assedio'
+import { PesquisaSatisfacao } from '@/components/PesquisaSatisfacao'
 import { CabecalhoPublico, RodapePublico } from '@/components/CabecalhoPublico'
 import { TelaConfiguracao } from '@/components/TelaConfiguracao'
 
@@ -139,6 +143,10 @@ function MeusRelatos() {
 
   if (!relatos || relatos.length === 0) return null
 
+  function aoAvaliar(id: string, nota: number, quando: string) {
+    setRelatos((atual) => (atual ?? []).map((r) => (r.id === id ? { ...r, avaliacao: nota, avaliacao_em: quando } : r)))
+  }
+
   return (
     <section className="mt-9">
       <h2 className="titulo-secao text-tinta">Acompanhe os seus relatos</h2>
@@ -147,36 +155,83 @@ function MeusRelatos() {
       </p>
       <div className="mt-4 space-y-3">
         {relatos.map((r) => (
-          <div key={r.id} className="cartao-g p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs text-tinta-3">
-                <Clock size={13} aria-hidden /> Enviado em {new Date(r.criado_em).toLocaleDateString('pt-BR')}
-              </span>
-              <span className="rounded-full bg-marca-clara px-2.5 py-0.5 text-[0.6875rem] font-semibold text-marca-texto">
-                {STATUS_RELATO_LABEL[r.status]}
-              </span>
-            </div>
-            <p className="mt-2.5 whitespace-pre-wrap text-sm leading-6 text-tinta-2">{r.relato}</p>
-
-            {r.respostas.length > 0 && (
-              <div className="mt-4 border-t border-borda pt-3">
-                <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-tinta-2">
-                  <MessageSquareText size={13} aria-hidden /> Respostas da equipe de Gente e Cultura
-                </p>
-                <ul className="space-y-2">
-                  {r.respostas.map((resp, i) => (
-                    <li key={i} className="rounded-lg border border-[#bfe3bf] bg-[#eff8ef] p-3">
-                      <p className="whitespace-pre-wrap text-sm leading-relaxed text-[#0b5d0b]">{resp.mensagem}</p>
-                      <p className="mt-1.5 text-[11px] text-[#2f7d2f]">{new Date(resp.criado_em).toLocaleDateString('pt-BR')}</p>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </div>
+          <CartaoMeuRelato key={r.id} relato={r} aoAvaliar={(nota, quando) => aoAvaliar(r.id, nota, quando)} />
         ))}
       </div>
     </section>
+  )
+}
+
+function CartaoMeuRelato({ relato: r, aoAvaliar }: { relato: RelatoAssedio; aoAvaliar: (nota: number, quando: string) => void }) {
+  const [docs, setDocs] = useState<AnexoRelatoDoc[]>([])
+
+  useEffect(() => {
+    getDocumentosGcRelato(r.id).then(setDocs).catch(() => setDocs([]))
+  }, [r.id])
+
+  return (
+    <div className="cartao-g p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1.5 text-xs text-tinta-3">
+          <Clock size={13} aria-hidden /> Enviado em {new Date(r.criado_em).toLocaleDateString('pt-BR')}
+        </span>
+        <span className="rounded-full bg-marca-clara px-2.5 py-0.5 text-[0.6875rem] font-semibold text-marca-texto">
+          {STATUS_RELATO_LABEL[r.status]}
+        </span>
+      </div>
+      <p className="mt-2.5 whitespace-pre-wrap text-sm leading-6 text-tinta-2">{r.relato}</p>
+
+      {r.respostas.length > 0 && (
+        <div className="mt-4 border-t border-borda pt-3">
+          <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-tinta-2">
+            <MessageSquareText size={13} aria-hidden /> Respostas da equipe de Gente e Cultura
+          </p>
+          <ul className="space-y-2">
+            {r.respostas.map((resp, i) => (
+              <li key={i} className="rounded-lg border border-[#bfe3bf] bg-[#eff8ef] p-3">
+                <p className="whitespace-pre-wrap text-sm leading-relaxed text-[#0b5d0b]">{resp.mensagem}</p>
+                <p className="mt-1.5 text-[11px] text-[#2f7d2f]">{new Date(resp.criado_em).toLocaleDateString('pt-BR')}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {docs.length > 0 && (
+        <div className="mt-4 border-t border-borda pt-3">
+          <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-tinta-2">
+            <ShieldCheck size={13} aria-hidden /> Documentos das providências
+          </p>
+          <div className="flex flex-wrap gap-3">
+            {docs.map((a) =>
+              a.tipo === 'imagem' ? (
+                <a key={a.id} href={a.dados} download={a.nome} className="block" title={a.nome}>
+                  <img src={a.dados} alt={a.nome} className="h-24 w-24 rounded-lg border border-borda object-cover" />
+                </a>
+              ) : (
+                <a
+                  key={a.id}
+                  href={a.dados}
+                  download={a.nome}
+                  className="inline-flex items-center gap-2 rounded-lg border border-borda-forte bg-white px-3 py-2 text-xs font-medium text-tinta hover:bg-superficie-2"
+                  title={a.nome}
+                >
+                  <FileText size={14} aria-hidden /> <span className="max-w-[12rem] truncate">{a.nome}</span> <Download size={13} className="text-tinta-3" aria-hidden />
+                </a>
+              ),
+            )}
+          </div>
+        </div>
+      )}
+
+      {r.status === 'concluido' && (
+        <PesquisaSatisfacao
+          nota={r.avaliacao}
+          avaliadoEm={r.avaliacao_em}
+          aoAvaliar={async (n) => { const quando = await avaliarRelatoAssedio(r.id, n); aoAvaliar(n, quando) }}
+        />
+      )}
+    </div>
   )
 }
 

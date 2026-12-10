@@ -1,12 +1,13 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { Lock, Paperclip, Mail, Building2, Clock, ChevronDown, Loader2, FileText, Download, Send, MessageSquareText } from 'lucide-react'
+import { Lock, Paperclip, Mail, Building2, Clock, ChevronDown, Loader2, FileText, Download, Send, MessageSquareText, UploadCloud, ShieldCheck } from 'lucide-react'
 import {
   listarRelatosAssedio,
   getAnexosRelato,
   atualizarStatusRelato,
   responderRelatoAssedio,
+  anexarDocumentoGc,
   podeVerRelatosAssedio,
   STATUS_RELATO_LABEL,
   STATUS_RELATO_ORDEM,
@@ -14,6 +15,15 @@ import {
   type StatusRelato,
   type AnexoRelatoDoc,
 } from '@/lib/fb/assedio'
+
+function lerArquivoDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = () => resolve(String(r.result ?? ''))
+    r.onerror = () => reject(new Error('Falha ao ler o arquivo.'))
+    r.readAsDataURL(file)
+  })
+}
 import { CabecalhoPagina, Cartao, Chip, Scorecard, Vazio, Botao, Aviso } from '@/components/ui'
 
 function formatarQuando(iso: string): string {
@@ -181,6 +191,30 @@ export default function PaginaAssedio() {
   )
 }
 
+function ListaAnexos({ anexos }: { anexos: AnexoRelatoDoc[] }) {
+  return (
+    <div className="flex flex-wrap gap-3">
+      {anexos.map((a) =>
+        a.tipo === 'imagem' ? (
+          <a key={a.id} href={a.dados} download={a.nome} className="block" title={a.nome}>
+            <img src={a.dados} alt={a.nome} className="h-28 w-28 rounded-lg border border-borda object-cover" />
+          </a>
+        ) : (
+          <a
+            key={a.id}
+            href={a.dados}
+            download={a.nome}
+            className="inline-flex items-center gap-2 rounded-lg border border-borda-forte bg-white px-3 py-2 text-xs font-medium text-tinta hover:bg-superficie-2"
+            title={a.nome}
+          >
+            <FileText size={14} aria-hidden /> <span className="max-w-[12rem] truncate">{a.nome}</span> <Download size={13} className="text-tinta-3" aria-hidden />
+          </a>
+        ),
+      )}
+    </div>
+  )
+}
+
 function FiltroChip({ ativo, onClick, children }: { ativo: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button
@@ -215,6 +249,8 @@ function CartaoRelato({
   const [resposta, setResposta] = useState('')
   const [enviando, setEnviando] = useState(false)
   const [erroResp, setErroResp] = useState<string | null>(null)
+  const [subindoDoc, setSubindoDoc] = useState(false)
+  const [erroDoc, setErroDoc] = useState<string | null>(null)
 
   async function enviarResposta() {
     setEnviando(true)
@@ -230,14 +266,36 @@ function CartaoRelato({
   }
 
   useEffect(() => {
-    if (aberto && relato.tem_anexo && anexos === null && !carregandoAnexos) {
+    if (aberto && anexos === null && !carregandoAnexos) {
       setCarregandoAnexos(true)
       getAnexosRelato(relato.id)
         .then(setAnexos)
         .catch(() => setAnexos([]))
         .finally(() => setCarregandoAnexos(false))
     }
-  }, [aberto, relato.tem_anexo, relato.id, anexos, carregandoAnexos])
+  }, [aberto, relato.id, anexos, carregandoAnexos])
+
+  const anexosPessoa = (anexos ?? []).filter((a) => a.origem !== 'gc')
+  const docsEquipe = (anexos ?? []).filter((a) => a.origem === 'gc')
+
+  async function subirDocumento(file: File) {
+    setErroDoc(null)
+    if (file.size > 900 * 1024) {
+      setErroDoc('Arquivo muito grande (máx. ~900 KB). Comprima ou envie um PDF menor.')
+      return
+    }
+    setSubindoDoc(true)
+    try {
+      const dados = await lerArquivoDataUrl(file)
+      const tipo: 'imagem' | 'documento' = file.type.startsWith('image/') ? 'imagem' : 'documento'
+      const novo = await anexarDocumentoGc({ id: relato.id, autor_uid: relato.autor_uid }, { tipo, nome: file.name, dados })
+      setAnexos((prev) => [...(prev ?? []), novo])
+    } catch (e) {
+      setErroDoc(e instanceof Error ? e.message : 'Não consegui anexar o documento.')
+    } finally {
+      setSubindoDoc(false)
+    }
+  }
 
   return (
     <li className="px-4 py-3.5">
@@ -278,38 +336,46 @@ function CartaoRelato({
             </a>
           </div>
 
-          {relato.tem_anexo && (
+          {(relato.tem_anexo || carregandoAnexos) && (
             <div>
               <p className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-tinta-2">
-                <Paperclip size={13} aria-hidden /> Anexos
+                <Paperclip size={13} aria-hidden /> Anexos da pessoa
               </p>
               {carregandoAnexos || anexos === null ? (
                 <p className="flex items-center gap-1.5 text-xs text-tinta-3"><Loader2 size={13} className="animate-spin" aria-hidden /> Carregando anexos…</p>
-              ) : anexos.length === 0 ? (
-                <p className="text-xs text-tinta-3">Nenhum anexo encontrado.</p>
+              ) : anexosPessoa.length === 0 ? (
+                <p className="text-xs text-tinta-3">Nenhum anexo enviado pela pessoa.</p>
               ) : (
-                <div className="flex flex-wrap gap-3">
-                  {anexos.map((a) =>
-                    a.tipo === 'imagem' ? (
-                      <a key={a.id} href={a.dados} download={a.nome} className="block" title={a.nome}>
-                        <img src={a.dados} alt={a.nome} className="h-28 w-28 rounded-lg border border-borda object-cover" />
-                      </a>
-                    ) : (
-                      <a
-                        key={a.id}
-                        href={a.dados}
-                        download={a.nome}
-                        className="inline-flex items-center gap-2 rounded-lg border border-borda-forte bg-white px-3 py-2 text-xs font-medium text-tinta hover:bg-superficie-2"
-                        title={a.nome}
-                      >
-                        <FileText size={14} aria-hidden /> <span className="max-w-[12rem] truncate">{a.nome}</span> <Download size={13} className="text-tinta-3" aria-hidden />
-                      </a>
-                    ),
-                  )}
-                </div>
+                <ListaAnexos anexos={anexosPessoa} />
               )}
             </div>
           )}
+
+          <div className="rounded-lg border border-borda bg-superficie-2 p-3.5">
+            <p className="flex items-center gap-1.5 text-xs font-semibold text-tinta-2">
+              <ShieldCheck size={13} aria-hidden /> Documentos da equipe
+            </p>
+            <p className="mt-0.5 text-[11px] leading-relaxed text-tinta-3">
+              Anexe aqui documentos das providências (ex.: boletim de ocorrência). A pessoa vê estes documentos em “Meus relatos”, como prova de que há medidas em andamento.
+            </p>
+            {docsEquipe.length > 0 && <div className="mt-2.5"><ListaAnexos anexos={docsEquipe} /></div>}
+            {erroDoc && <p className="mt-2 text-xs font-medium text-critico">{erroDoc}</p>}
+            {relato.autor_uid ? (
+              <label className={`mt-2.5 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-borda-forte bg-white px-3 py-1.5 text-xs font-semibold text-tinta hover:bg-superficie-2 ${subindoDoc ? 'pointer-events-none opacity-60' : ''}`}>
+                {subindoDoc ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <UploadCloud size={13} aria-hidden />}
+                {subindoDoc ? 'Enviando…' : 'Anexar documento'}
+                <input
+                  type="file"
+                  accept="image/*,application/pdf"
+                  className="hidden"
+                  disabled={subindoDoc}
+                  onChange={(e) => { const f = e.target.files?.[0]; if (f) subirDocumento(f); e.currentTarget.value = '' }}
+                />
+              </label>
+            ) : (
+              <p className="mt-2 text-[11px] leading-relaxed text-tinta-3">Relato anônimo (sem login): a pessoa não tem como ver documentos aqui. Use o e-mail de contato.</p>
+            )}
+          </div>
 
           <div className="border-t border-borda pt-3">
             <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-tinta-2">
