@@ -63,6 +63,8 @@ async function lerConfigEmail() {
     },
     mural: { on: true },
     clima: { on: true },
+    manifestacoes: { on: true },
+    assedio: { on: true },
   }
   try {
     const snap = await dbA.doc('config/email').get()
@@ -71,6 +73,8 @@ async function lerConfigEmail() {
     const g = r.gestor || {}, m = r.master || {}, f = r.financeiro || {}, c = r.colaborador || {}
     const muralOn = (d.mural && typeof d.mural === 'object') ? d.mural.on : d.mural
     const climaOn = (d.clima && typeof d.clima === 'object') ? d.clima.on : d.clima
+    const manifOn = (d.manifestacoes && typeof d.manifestacoes === 'object') ? d.manifestacoes.on : d.manifestacoes
+    const assedioOn = (d.assedio && typeof d.assedio === 'object') ? d.assedio.on : d.assedio
     return {
       ativo: d.ativo === true,
       reembolso: {
@@ -81,6 +85,8 @@ async function lerConfigEmail() {
       },
       mural: { on: muralOn !== false },
       clima: { on: climaOn !== false },
+      manifestacoes: { on: manifOn !== false },
+      assedio: { on: assedioOn !== false },
     }
   } catch (e) {
     logger.error('config/email ilegível', e)
@@ -260,6 +266,82 @@ async function emailsColaboradoresAtivos() {
   return Array.from(set)
 }
 
+// Destinatarios de Gente e Cultura: a caixa oficial (conta semente) e todo
+// funcionario/admin ativo com o papel 'gente_cultura'. Usado nos avisos de
+// manifestacao e do Protocolo de Assedio.
+const EMAIL_GENTE_CULTURA = 'gentecultura@soulan.com.br'
+async function emailsGenteCultura() {
+  const set = new Set([EMAIL_GENTE_CULTURA])
+  try {
+    for (const r of await porPapel('gente_cultura')) set.add(r.email)
+  } catch (e) { logger.error('porPapel(gente_cultura) falhou', e) }
+  try {
+    const adm = await dbA.collection('admins').get()
+    adm.forEach((doc) => {
+      const data = doc.data() || {}
+      const papeis = Array.isArray(data.papeis) ? data.papeis : []
+      const e = emailDe(data)
+      if (e && papeis.includes('gente_cultura')) set.add(e)
+    })
+  } catch (e) { logger.error('admins ilegível (gente_cultura)', e) }
+  return Array.from(set)
+}
+
+// Cartao simples de aviso para a equipe (rotulo em destaque + titulo + texto).
+function montarHtmlGC(rotulo, titulo, texto, href, cta) {
+  const t = escapar(titulo)
+  const x = escapar(texto)
+  const r = escapar(rotulo)
+  const c = escapar(cta || 'Abrir no portal')
+  return `<!doctype html><html lang="pt-BR"><body style="margin:0;background:#f4f5f7;padding:24px;font-family:Arial,Helvetica,sans-serif;color:#1a1714">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:14px;overflow:hidden;border:1px solid #e7e8ec">
+      <tr><td style="background:#002443;padding:18px 24px;color:#ffffff;font-size:15px;font-weight:bold">Gente e Cultura</td></tr>
+      <tr><td style="padding:24px">
+        <p style="margin:0 0 6px;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:#1a4895;font-weight:bold">${r}</p>
+        <h1 style="margin:0 0 10px;font-size:18px;color:#002443">${t}</h1>
+        <p style="margin:0 0 20px;font-size:14px;line-height:1.6;color:#44474d">${x}</p>
+        <a href="${href}" style="display:inline-block;background:#1a4895;color:#ffffff;text-decoration:none;font-size:14px;font-weight:bold;padding:11px 20px;border-radius:9px">${c}</a>
+      </td></tr>
+      <tr><td style="padding:16px 24px;border-top:1px solid #eef0f3;font-size:12px;color:#8a8d93">
+        Aviso interno da equipe de Gente e Cultura. O conteúdo completo fica no portal, por segurança. Acesse ${SITE}.
+      </td></tr>
+    </table>
+  </td></tr></table>
+</body></html>`
+}
+
+// Envia um aviso para a equipe de Gente e Cultura (um e-mail por pessoa).
+async function avisarGenteCultura({ rotulo, titulo, texto, href, cta, assunto }) {
+  let destinatarios = []
+  try { destinatarios = await emailsGenteCultura() } catch (e) { logger.error('emailsGenteCultura falhou', e) }
+  if (destinatarios.length === 0) { logger.info('aviso G&C: sem destinatário'); return { enviados: 0, falhas: 0 } }
+  const html = montarHtmlGC(rotulo, titulo, texto, href, cta)
+  const resultados = await Promise.allSettled(
+    destinatarios.map((para) => enviarEmail({ para, assunto: assunto || titulo, html, texto: `${titulo}\n\n${texto}\n\n${href}` })),
+  )
+  const enviados = resultados.filter((x) => x.status === 'fulfilled').length
+  const falhas = resultados.length - enviados
+  if (falhas) logger.warn(`aviso G&C "${titulo}": ${enviados} enviados, ${falhas} falharam`)
+  return { enviados, falhas }
+}
+
+// Rotulo amigavel do tipo de manifestacao (para o aviso; sem expor conteudo).
+const TIPO_MANIF_LABEL = {
+  reclamacao: 'Reclamação',
+  sugestao: 'Sugestão',
+  ideia: 'Ideia',
+  melhoria: 'Melhoria',
+  duvida: 'Dúvida',
+  denuncia: 'Denúncia',
+  elogio: 'Elogio',
+  reconhecimento: 'Reconhecimento',
+  contribuicao: 'Contribuição',
+}
+function rotuloTipoManif(t) {
+  return TIPO_MANIF_LABEL[String(t || '').toLowerCase()] || 'Manifestação'
+}
+
 // Resumo em texto puro do corpo (rico) do aviso, sem HTML e com teto de tamanho.
 function resumoDoCorpo(html, max) {
   const teto = max || 240
@@ -368,6 +450,103 @@ exports.emailDoMural = onDocumentWritten(
       email_mural_total: destinatarios.length,
       email_mural_em: new Date().toISOString(),
     }, { merge: true }).catch(() => {})
+  },
+)
+
+// =============================================================
+// Avisos para Gente e Cultura: nova manifestacao e novo relato do Protocolo
+// de Assedio, e quando cada um e concluido. Um e-mail por pessoa da equipe
+// (caixa oficial + papel gente_cultura). Gatilho unico por colecao, com marca
+// de idempotencia no doc para nao reenviar em reentregas.
+// =============================================================
+exports.emailManifestacaoGC = onDocumentWritten(
+  { document: 'manifestacoes/{id}', secrets: [SENDGRID_API_KEY] },
+  async (event) => {
+    const change = event.data
+    if (!change) return
+    const after = change.after
+    if (!after || !after.exists) return // exclusao: ignora
+    const m = after.data() || {}
+    const before = change.before
+    const antes = before && before.exists ? (before.data() || {}) : null
+
+    const cfg = await lerConfigEmail()
+    if (!(cfg.ativo && cfg.manifestacoes.on)) return
+
+    const tipo = String(m.tipo || '').toLowerCase()
+    const ehElogio = tipo === 'reconhecimento' || tipo === 'elogio'
+
+    // Nova manifestacao (menos elogios/reconhecimentos, tratados na Moderacao).
+    if (!antes && !ehElogio && !m.email_gc_novo_em) {
+      await after.ref.set({ email_gc_novo_em: new Date().toISOString() }, { merge: true }).catch(() => {})
+      await avisarGenteCultura({
+        rotulo: `Nova manifestação · ${rotuloTipoManif(tipo)}`,
+        titulo: 'Nova manifestação recebida',
+        texto: `Chegou uma nova manifestação (${rotuloTipoManif(tipo)}) no canal. Acesse o portal para tratar.`,
+        href: `${SITE}/admin/canal`,
+        cta: 'Ver manifestações',
+        assunto: 'Nova manifestação no canal',
+      })
+      return
+    }
+
+    // Conclusao: transicao para 'concluida'.
+    const virouConcluida = antes && antes.status !== 'concluida' && m.status === 'concluida'
+    if (virouConcluida && !m.email_gc_concluido_em) {
+      await after.ref.set({ email_gc_concluido_em: new Date().toISOString() }, { merge: true }).catch(() => {})
+      await avisarGenteCultura({
+        rotulo: 'Manifestação concluída',
+        titulo: 'Uma manifestação foi concluída',
+        texto: 'Uma manifestação foi marcada como concluída no canal.',
+        href: `${SITE}/admin/canal`,
+        cta: 'Ver no portal',
+        assunto: 'Manifestação concluída',
+      })
+    }
+  },
+)
+
+exports.emailAssedioGC = onDocumentWritten(
+  { document: 'assedio_relatos/{id}', secrets: [SENDGRID_API_KEY] },
+  async (event) => {
+    const change = event.data
+    if (!change) return
+    const after = change.after
+    if (!after || !after.exists) return // exclusao: ignora
+    const r = after.data() || {}
+    const before = change.before
+    const antes = before && before.exists ? (before.data() || {}) : null
+
+    const cfg = await lerConfigEmail()
+    if (!(cfg.ativo && cfg.assedio.on)) return
+
+    // Novo relato: aviso SEM conteudo (canal restrito); so pede para acessar.
+    if (!antes && !r.email_gc_novo_em) {
+      await after.ref.set({ email_gc_novo_em: new Date().toISOString() }, { merge: true }).catch(() => {})
+      await avisarGenteCultura({
+        rotulo: 'Protocolo de Assédio',
+        titulo: 'Novo relato no Protocolo de Assédio',
+        texto: 'Um novo relato foi recebido no canal restrito do Protocolo de Assédio. Acesse o portal para acolher e tratar com sigilo.',
+        href: `${SITE}/admin/assedio`,
+        cta: 'Abrir o Protocolo',
+        assunto: 'Novo relato no Protocolo de Assédio',
+      })
+      return
+    }
+
+    // Conclusao: transicao para 'concluido'.
+    const virouConcluido = antes && antes.status !== 'concluido' && r.status === 'concluido'
+    if (virouConcluido && !r.email_gc_concluido_em) {
+      await after.ref.set({ email_gc_concluido_em: new Date().toISOString() }, { merge: true }).catch(() => {})
+      await avisarGenteCultura({
+        rotulo: 'Protocolo de Assédio',
+        titulo: 'Um relato do Protocolo de Assédio foi concluído',
+        texto: 'Um relato do Protocolo de Assédio foi marcado como concluído.',
+        href: `${SITE}/admin/assedio`,
+        cta: 'Abrir o Protocolo',
+        assunto: 'Relato de assédio concluído',
+      })
+    }
   },
 )
 
