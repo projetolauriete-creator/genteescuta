@@ -23,6 +23,7 @@ export default function MuralAdmin() {
   const [pendCom, setPendCom] = useState(0)
   const [carregando, setCarregando] = useState(true)
   const [editando, setEditando] = useState<any | null>(null)
+  const [mesInforma, setMesInforma] = useState('todos')
 
   function recarregar() {
     listarPosts().then(setPosts).catch(() => {}).finally(() => setCarregando(false))
@@ -33,6 +34,10 @@ export default function MuralAdmin() {
 
   const informa = posts.filter((p) => p.categoria === 'informa')
   const reconhecimentos = posts.filter((p) => p.categoria === 'reconhecimento')
+
+  // Meses disponíveis (AAAA-MM) dos avisos, do mais novo ao mais antigo.
+  const mesesInforma = Array.from(new Set(informa.map((p) => String(p.data ?? '').slice(0, 7)).filter((m) => m.length === 7))).sort((a, b) => b.localeCompare(a))
+  const informaVisiveis = mesInforma === 'todos' ? informa : informa.filter((p) => String(p.data ?? '').slice(0, 7) === mesInforma)
 
   return (
     <>
@@ -83,14 +88,34 @@ export default function MuralAdmin() {
 
         {/* Duas listas lado a lado em telas largas; empilham no celular */}
         <div className="grid gap-4 xl:grid-cols-2 xl:items-start">
-          <Cartao titulo={`Gente Informa (${informa.length})`} apoio="Seus avisos publicados e rascunhos">
+          <Cartao titulo={`Gente Informa (${informaVisiveis.length})`} apoio="Seus avisos publicados e rascunhos">
+            {informa.length > 0 && (
+              <div className="mb-3 flex items-center gap-2">
+                <label htmlFor="filtro-mes" className="text-xs font-medium text-tinta-2">Mês</label>
+                <select
+                  id="filtro-mes"
+                  value={mesInforma}
+                  onChange={(e) => setMesInforma(e.target.value)}
+                  className="rounded-lg border border-borda-forte bg-white px-2.5 py-1.5 text-sm text-tinta focus:border-marca focus:outline focus:outline-2 focus:outline-offset-[-1px] focus:outline-marca"
+                >
+                  <option value="todos">Todos os meses</option>
+                  {mesesInforma.map((m) => {
+                    const [ano, ms] = m.split('-')
+                    const rotulo = new Date(Number(ano), Number(ms) - 1, 1).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })
+                    return <option key={m} value={m}>{rotulo}</option>
+                  })}
+                </select>
+              </div>
+            )}
             {carregando ? (
               <p className="text-sm text-tinta-3">Carregando…</p>
             ) : informa.length === 0 ? (
               <p className="text-sm text-tinta-3">Nenhum aviso ainda. Crie o primeiro acima.</p>
+            ) : informaVisiveis.length === 0 ? (
+              <p className="text-sm text-tinta-3">Nenhum aviso neste mês.</p>
             ) : (
               <ul className="space-y-2.5">
-                {informa.map((p) => (
+                {informaVisiveis.map((p) => (
                   <li key={p.id} className="flex flex-wrap items-start gap-x-3 gap-y-2.5 rounded-lg border border-borda px-3 py-3">
                     <Megaphone size={17} className="mt-0.5 flex-none text-marca" aria-hidden />
                     <div className="min-w-[12rem] flex-1">
