@@ -27,6 +27,7 @@ type Post = {
   corpo: string
   area?: string | null
   autor?: string | null
+  imagem?: string | null
   data: string
   reacoes?: Record<string, number>
 }
@@ -122,6 +123,15 @@ function CartaoPost({ post, perfil }: { post: Post; perfil: Perfil | null }) {
         </div>
 
         <h2 className="mt-3 text-lg font-semibold leading-6 text-tinta">{post.titulo}</h2>
+        {post.imagem && (
+          /* eslint-disable-next-line @next/next/no-img-element */
+          <img
+            src={post.imagem}
+            alt={post.titulo}
+            className="mt-3 w-full rounded-xl border border-borda object-contain"
+            style={{ maxHeight: '28rem' }}
+          />
+        )}
         <RichHtml html={corpoParaHtml(post.corpo)} className="mt-2 text-sm leading-6 text-tinta-2" />
 
         <Reacoes postId={post.id} iniciais={post.reacoes} perfil={perfil} />

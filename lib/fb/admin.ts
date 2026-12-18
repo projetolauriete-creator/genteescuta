@@ -597,16 +597,20 @@ export async function salvarPostInforma(p: {
   corpo: string
   autor: string
   publicado: boolean
+  imagem?: string | null
 }) {
   const titulo = String(p.titulo ?? '').trim()
   // O corpo agora é rico (permite links); sanitiza e valida se não está vazio.
   const corpo = sanitizeRich(String(p.corpo ?? ''))
   const autor = String(p.autor ?? '').trim() || 'Gente & Cultura'
+  // Imagem opcional: guardada como data URL (já comprimida no formulário).
+  const img = String(p.imagem ?? '').trim()
+  const imagem = img.startsWith('data:image/') ? img : null
   if (titulo.length < 3) throw new Error('Dê um título ao aviso.')
   if (richVazio(corpo)) throw new Error('Escreva o conteúdo do aviso.')
   const agora = new Date().toISOString()
   if (p.id) {
-    await updateDoc(doc(db(), 'posts', p.id), { titulo, corpo, autor, publicado: p.publicado, atualizado_em: agora })
+    await updateDoc(doc(db(), 'posts', p.id), { titulo, corpo, autor, imagem, publicado: p.publicado, atualizado_em: agora })
     return { id: p.id }
   }
   const ref = await addDoc(collection(db(), 'posts'), {
@@ -614,6 +618,7 @@ export async function salvarPostInforma(p: {
     titulo,
     corpo,
     autor,
+    imagem,
     area: null,
     origem_id: null,
     publicado: p.publicado,

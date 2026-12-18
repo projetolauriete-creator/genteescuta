@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import Link from '@/components/LinkSemPrefetch'
-import { Megaphone, Award, Plus, Pencil, Trash2, Eye, EyeOff, ShieldQuestion, X, ArrowUpToLine } from 'lucide-react'
+import { Megaphone, Award, Plus, Pencil, Trash2, Eye, EyeOff, ShieldQuestion, X, ArrowUpToLine, ImagePlus } from 'lucide-react'
 import { RichTextEditor, type RichHandle } from '@/components/RichText'
 import {
   listarPosts,
@@ -13,6 +13,7 @@ import {
   reconhecimentosPendentes,
   comentariosPendentes,
 } from '@/lib/fb/admin'
+import { subirArquivo } from '@/lib/fb/infoAdmin'
 import { CabecalhoPagina, Cartao, Chip, Aviso, Botao, Campo, ENTRADA } from '@/components/ui'
 import { fmtData } from '@/lib/format'
 
@@ -180,7 +181,25 @@ function FormInforma({
 }) {
   const [erro, setErro] = useState<string | null>(null)
   const [pendente, setPendente] = useState(false)
+  const [imagem, setImagem] = useState<string | null>(inicial?.imagem ?? null)
+  const [subindo, setSubindo] = useState(false)
   const corpoRef = useRef<RichHandle>(null)
+  const imgInputRef = useRef<HTMLInputElement>(null)
+
+  async function escolherImagem(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    e.target.value = '' // permite reenviar o mesmo arquivo depois
+    if (!file) return
+    setErro(null)
+    setSubindo(true)
+    try {
+      const { url } = await subirArquivo('mural', file, 'foto')
+      setImagem(url)
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : 'Não consegui carregar a imagem.')
+    }
+    setSubindo(false)
+  }
 
   async function enviar(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -194,8 +213,9 @@ function FormInforma({
         corpo: corpoRef.current?.getHtml() ?? '',
         autor: String(f.get('autor') ?? ''),
         publicado: f.get('publicado') === 'on',
+        imagem,
       })
-      if (!inicial) (e.target as HTMLFormElement).reset()
+      if (!inicial) { (e.target as HTMLFormElement).reset(); setImagem(null) }
       aoSalvar()
     } catch (err) {
       setErro(err instanceof Error ? err.message : 'Não consegui salvar.')
@@ -211,6 +231,41 @@ function FormInforma({
       </Campo>
       <Campo rotulo="Conteúdo" obrigatorio ajuda="Use o botão de link para transformar um texto em link clicável (ex.: selecione “clique aqui” e cole o endereço).">
         <RichTextEditor ref={corpoRef} valorInicial={inicial?.corpo ?? ''} placeholder="Escreva a novidade, informação ou comunicado do RH…" minHeight={280} />
+      </Campo>
+      <Campo rotulo="Imagem" ajuda="Opcional. Uma foto ou cartaz que aparece no aviso. A imagem é reduzida automaticamente.">
+        <input ref={imgInputRef} type="file" accept="image/*" onChange={escolherImagem} className="hidden" />
+        {imagem ? (
+          <div className="space-y-2">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={imagem} alt="Pré-visualização" className="max-h-64 w-full rounded-lg border border-borda object-contain" />
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => imgInputRef.current?.click()}
+                disabled={subindo}
+                className="inline-flex items-center gap-1.5 rounded-md border border-borda px-2.5 py-1.5 text-xs font-medium text-tinta-2 hover:bg-superficie-2 disabled:opacity-60"
+              >
+                <ImagePlus size={14} aria-hidden /> {subindo ? 'Carregando…' : 'Trocar imagem'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setImagem(null)}
+                className="inline-flex items-center gap-1.5 rounded-md border border-borda px-2.5 py-1.5 text-xs font-medium text-critico hover:border-critico hover:bg-plano"
+              >
+                <Trash2 size={14} aria-hidden /> Remover imagem
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => imgInputRef.current?.click()}
+            disabled={subindo}
+            className="inline-flex items-center gap-2 rounded-lg border border-dashed border-borda-forte bg-white px-4 py-3 text-sm font-medium text-tinta-2 hover:bg-superficie-2 disabled:opacity-60"
+          >
+            <ImagePlus size={16} aria-hidden /> {subindo ? 'Carregando…' : 'Adicionar imagem'}
+          </button>
+        )}
       </Campo>
       <div className="grid gap-4 sm:grid-cols-2">
         <Campo rotulo="Assinatura" ajuda="Quem publica (aparece como “por …”).">
